@@ -61,7 +61,7 @@ func (s *JSONLStore) AppendEvent(at time.Time, e Event) error {
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return err
 	}
-	_, seq, prev, err := LoadEvents(s.eventPath(e.RunID))
+	_, seq, prev, err := LoadEvents(s.EventPath(e.RunID))
 	if err != nil {
 		return err
 	}
@@ -72,7 +72,7 @@ func (s *JSONLStore) AppendEvent(at time.Time, e Event) error {
 	if err != nil {
 		return err
 	}
-	f, err := os.OpenFile(s.eventPath(e.RunID), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
+	f, err := os.OpenFile(s.EventPath(e.RunID), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644)
 	if err != nil {
 		return err
 	}
@@ -85,7 +85,8 @@ func (s *JSONLStore) AppendEvent(at time.Time, e Event) error {
 	return nil
 }
 
-func (s *JSONLStore) eventPath(runID string) string {
+// EventPath 返回指定会话的审计文件路径。
+func (s *JSONLStore) EventPath(runID string) string {
 	name := fmt.Sprintf("%s.events.jsonl", runID)
 	if runID == "" {
 		name = "events.jsonl"

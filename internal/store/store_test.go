@@ -89,7 +89,7 @@ func splitLines(s string) []string {
 
 func TestVerifyRequiresEvents(t *testing.T) {
 	s := JSONLStore{Dir: t.TempDir()}
-	path := s.eventPath("first")
+	path := s.EventPath("first")
 	if Verify(path) == nil {
 		t.Fatal("missing chain accepted")
 	}

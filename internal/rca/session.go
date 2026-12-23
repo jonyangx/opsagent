@@ -28,6 +28,7 @@ import (
 var (
 	ErrUnregisteredTool = errors.New("rca: 引用了未注册工具（引擎不变量）")
 	ErrBudgetExhausted  = errors.New("rca: 预算耗尽（诚实失败，无诊断）")
+	ErrAuditWrite       = errors.New("rca: 审计追加失败")
 	ErrPlannerFailed    = errors.New("rca: planner 失败")
 )
 
@@ -116,7 +117,10 @@ func (s *Session) auditEvent(kind store.EventKind, note string) error {
 	if s.audit == nil {
 		return nil
 	}
-	return s.audit.AppendEvent(s.now(), store.Event{RunID: s.runID, Kind: kind, Note: note})
+	if err := s.audit.AppendEvent(s.now(), store.Event{RunID: s.runID, Kind: kind, Note: note}); err != nil {
+		return fmt.Errorf("%w: %w", ErrAuditWrite, err)
+	}
+	return nil
 }
 
 // Run 执行会话至结论或预算耗尽。
@@ -127,7 +131,7 @@ func (s *Session) Run(ctx context.Context) (*Result, error) {
 	start := s.now()
 	fail := func(kind store.EventKind, cause error) (*Result, error) {
 		if err := s.auditEvent(kind, cause.Error()); err != nil {
-			cause = errors.Join(cause, fmt.Errorf("rca: 审计追加失败: %w", err))
+			cause = errors.Join(cause, err)
 		}
 		return &Result{Ledger: ledger, Steps: steps, Err: cause}, cause
 	}

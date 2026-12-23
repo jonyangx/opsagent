@@ -319,7 +319,7 @@ func TestAuditWriteFailure(t *testing.T) {
 		s := NewSession(inc(), newReg(t, stubReader{}), tool.NewGate(tool.AutonomyInvestigate), &scriptedPlanner{actions: actions}, Budget{MaxSteps: 4}, clock()).WithAudit(&store.JSONLStore{Dir: block}, "x")
 		res, err := s.Run(t.Context())
 		var pathErr *os.PathError
-		if !errors.As(err, &pathErr) || res.Err == nil || res.Diagnosis != nil {
+		if !errors.Is(err, ErrAuditWrite) || !errors.As(err, &pathErr) || res.Err == nil || res.Diagnosis != nil {
 			t.Fatalf("lost audit error: %v", err)
 		}
 		for _, e := range res.Ledger.Entries() {

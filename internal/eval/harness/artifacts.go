@@ -60,8 +60,10 @@ func publish(stage, out string, reports []Report) error {
 	}
 	dst := filepath.Join(out, "report.json")
 	for _, r := range reports {
-		if err = os.Rename(filepath.Join(stage, r.Case, "trace.jsonl"), r.TraceFile); err != nil {
-			return err
+		for _, path := range []string{r.TraceFile, r.AuditFile} {
+			if err = os.Rename(filepath.Join(stage, r.Case, filepath.Base(path)), path); err != nil {
+				return err
+			}
 		}
 	}
 	return os.Rename(report, dst)

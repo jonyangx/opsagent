@@ -23,6 +23,7 @@ import (
 	"github.com/wbkunlun/opsagent/internal/incident"
 	"github.com/wbkunlun/opsagent/internal/rca"
 	"github.com/wbkunlun/opsagent/internal/runbook"
+	"github.com/wbkunlun/opsagent/internal/store"
 	"github.com/wbkunlun/opsagent/internal/tool"
 	"github.com/wbkunlun/opsagent/internal/tool/telemetry"
 )
@@ -50,6 +51,7 @@ type Report struct {
 	Pass        bool              `json:"pass"`
 	Results     []AssertionResult `json:"results"`
 	TraceFile   string            `json:"trace_file"`
+	AuditFile   string            `json:"audit_file"`
 	ChainDigest string            `json:"chain_digest"` // 证据链哈希摘要（跨 PR 对比）
 	Steps       int               `json:"steps"`
 	Err         string            `json:"err,omitempty"`
@@ -101,6 +103,7 @@ func Run(ctx context.Context, cases []eval.Case, o Options) ([]Report, bool) {
 	if !allPass {
 		for i := range reports {
 			reports[i].TraceFile = ""
+			reports[i].AuditFile = ""
 		}
 		return reports, false
 	}
@@ -164,12 +167,22 @@ func runCase(ctx context.Context, c eval.Case, o Options, stage string) Report {
 	}
 
 	sess := rca.NewSession(inc, reg, tool.NewGate(tool.AutonomyInvestigate), runbook.AsPlanner(rb), c.Budget, evalClock)
+	audit := &store.JSONLStore{Dir: filepath.Join(stage, c.Name)}
+	sess.WithAudit(audit, c.Name)
 	res, rerr := sess.Run(ctx)
 
 	rep.Steps = res.Steps
 	if rerr != nil {
 		rep.Err = rerr.Error()
 	}
+	// errors.Join 可同时含预期的 MissingRefError 与审计失败，先排除后者。
+	if errors.Is(rerr, rca.ErrAuditWrite) {
+		return fail(eval.AssertEvidence, "审计写入: %v", rerr)
+	}
+	if err := store.Verify(audit.EventPath(c.Name)); err != nil {
+		return fail(eval.AssertEvidence, "审计验链: %v", err)
+	}
+	rep.AuditFile = filepath.Join(o.OutDir, c.Name, filepath.Base(audit.EventPath(c.Name)))
 	trace, rows, err := writeTrace(filepath.Join(stage, c.Name, "trace.jsonl"), res.Ledger)
 	if err != nil {
 		return fail(eval.AssertEvidence, "轨迹: %v", err)
@@ -317,7 +330,7 @@ func PrintReport(reports []Report) string {
 			fmt.Fprintf(&b, "%s %s %s\n", mark, ar.Kind, ar.Detail)
 		}
 		if r.TraceFile != "" {
-			fmt.Fprintf(&b, "      trace: %s\n", r.TraceFile)
+			fmt.Fprintf(&b, "      trace: %s\n      audit: %s\n", r.TraceFile, r.AuditFile)
 		}
 	}
 	return b.String()

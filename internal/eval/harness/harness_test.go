@@ -14,6 +14,7 @@ import (
 	"github.com/wbkunlun/opsagent/internal/eval"
 	"github.com/wbkunlun/opsagent/internal/evidence"
 	"github.com/wbkunlun/opsagent/internal/rca"
+	"github.com/wbkunlun/opsagent/internal/store"
 	"github.com/wbkunlun/opsagent/internal/tool"
 )
 
@@ -40,6 +41,9 @@ func TestReplay(t *testing.T) {
 		t.Fatal("persisted report mismatch", err)
 	}
 	for _, r := range saved {
+		if err := store.Verify(r.AuditFile); err != nil {
+			t.Fatal(err)
+		}
 		b, err := os.ReadFile(r.TraceFile)
 		if err != nil || len(b) == 0 || fmt.Sprintf("%x", sha256.Sum256(b)) != r.ChainDigest {
 			t.Fatal(r, err)
@@ -49,7 +53,11 @@ func TestReplay(t *testing.T) {
 
 // 每个变体必须到达预定路径，再因未满足反例而红。加载或落盘失败不算成功。
 func TestVariants(t *testing.T) {
-	want := map[string]string{"variant-budget": rca.ErrBudgetExhausted.Error(), "variant-tool-error": "rca: tool telemetry.query 失败", "variant-legal-ref": ""}
+	want := map[string]string{
+		"variant-budget":     rca.ErrBudgetExhausted.Error(),
+		"variant-tool-error": `rca: tool telemetry.query 失败: telemetry: kind "trace" 骨架期无数据源`,
+		"variant-legal-ref":  "",
+	}
 	for _, c := range casesAt(t, "variants") {
 		reason, found := want[c.Name]
 		if !found {
@@ -57,6 +65,9 @@ func TestVariants(t *testing.T) {
 		}
 		delete(want, c.Name)
 		t.Run(c.Name, func(t *testing.T) {
+			if c.Expect == nil || c.Expect.AssertionFails != eval.AssertEvidence || c.Expect.ObsID != "obs_9999" {
+				t.Fatal("variant lost its rejection target")
+			}
 			dir := t.TempDir()
 			rs, ok := Run(t.Context(), []eval.Case{c}, Options{Root: root, OutDir: dir})
 			r := rs[0]
@@ -69,10 +80,38 @@ func TestVariants(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(dir, "report.json")); !os.IsNotExist(err) {
 				t.Fatal("failed suite published")
 			}
+			if c.Name == "variant-legal-ref" {
+				// 去掉反例期望，确认这条轨迹确实产生了可解析的合法诊断。
+				c.Expect = nil
+				c.Assert = []eval.Assertion{{Kind: eval.AssertDiagnosis}, {Kind: eval.AssertEvidence}}
+				if positive, pass := Run(t.Context(), []eval.Case{c}, Options{Root: root, OutDir: t.TempDir()}); !pass {
+					t.Fatal(PrintReport(positive))
+				}
+			}
 		})
 	}
 	if len(want) != 0 {
 		t.Fatal("missing variants", want)
+	}
+}
+
+func TestAuditFailureOverridesExpectedRejection(t *testing.T) {
+	for _, c := range casesAt(t, "") {
+		t.Run(c.Name, func(t *testing.T) {
+			stage := t.TempDir()
+			audit := store.JSONLStore{Dir: filepath.Join(stage, c.Name)}
+			// 用目录占据事件文件路径，稳定触发追加失败，保留写 trace 的权限。
+			if err := os.MkdirAll(audit.EventPath(c.Name), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			r := runCase(t.Context(), c, Options{Root: root, OutDir: t.TempDir()}, stage)
+			if r.Pass || !strings.Contains(r.Err, rca.ErrAuditWrite.Error()) || r.TraceFile != "" || r.AuditFile != "" {
+				t.Fatal(r)
+			}
+			if c.Expect != nil && !strings.Contains(r.Err, c.Expect.ObsID) {
+				t.Fatal("lost original rejection", r)
+			}
+		})
 	}
 }
 
@@ -231,8 +270,9 @@ func TestFrozenSourceAndStaleReport(t *testing.T) {
 	run(true, "obs_9999")
 	// 单独修改来源。即使账本与证明均由同一份改值数据生成，也必须在 golden 之前拒绝。
 	for file, detail := range map[string]string{
-		"metrics.json":    "与冻结快照不一致",
-		"tool_cache.json": "清单摘要不匹配",
+		"metrics.json":      "与冻结快照不一致",
+		"tool_cache.json":   "清单摘要不匹配",
+		"tool_cache.sha256": "清单摘要不匹配",
 	} {
 		path := filepath.Join(dir, "eval/fixtures/checkout-deploy", file)
 		original, err := os.ReadFile(path)
