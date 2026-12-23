@@ -1,0 +1,11 @@
+name: variant-tool-error
+synthetic: true
+fixture: checkout-deploy
+planner:
+  runbook: eval/cases/runbooks/missing-trace-source.yaml
+budget:
+  max_steps: 6
+  max_tool_errors: 1
+expect:
+  assertion_fails: evidence_resolves
+  obs_id: obs_9999

@@ -1,0 +1,18 @@
+# 【反例专用】坏 Runbook：conclude 引用不存在的 obs_9999（字面引用）。
+# 该文件只被 selftest-no-evidence 用例引用，用于证明引擎证据门真实拦截。
+id: bad-conclude-no-evidence
+service: checkout
+trigger: "selftest 反例（勿用于生产 SOP）"
+steps:
+  - action: observe
+    tool: telemetry.query
+    query:
+      kind: metric
+      target: checkout_http_p99_ms
+    claim: "p99 跃升（真实观察）"
+
+  - action: conclude
+    conclusion: "v1.8.2 是根因（但引用了不存在的观察）"
+    refs:
+      - "obs_9999"
+    fallback_claim: "引用了不存在的观察 obs_9999"

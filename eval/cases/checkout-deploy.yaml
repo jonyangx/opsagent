@@ -1,0 +1,15 @@
+# 正例：checkout-deploy 延迟劣化 walking skeleton（全部脱敏合成数据）
+name: checkout-deploy-latency
+synthetic: true
+fixture: checkout-deploy
+planner:
+  runbook: runbooks/checkout-latency.yaml
+budget:
+  max_steps: 6
+  max_tool_errors: 1
+assert:
+  - { diagnosis: {} }
+  - { evidence_resolves: {} }
+  - { cites_cause: { token: "v1.8.2" } }
+  - { max_steps: { at_most: 6 } }
+  - { trace_matches_golden: { golden: eval/fixtures/checkout-deploy/golden-trace.jsonl } }

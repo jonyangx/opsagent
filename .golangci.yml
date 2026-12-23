@@ -1,0 +1,13 @@
+# 仅供 CI lint job 使用（golangci-lint-action 自装）；本地 make lint 不依赖它。
+version: 2
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - unused
+    - revive
+issues:
+  exclude-dirs:
+    - eval/out
+    - .negtest_work

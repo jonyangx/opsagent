@@ -1,0 +1,10 @@
+{
+  "service": "checkout",
+  "lines": [
+    { "at": "2026-12-01T10:02:01Z", "level": "error", "text": "ordersvc timeout pod=checkout-7f9a（合成日志）" },
+    { "at": "2026-12-01T10:02:03Z", "level": "error", "text": "ordersvc timeout pod=checkout-7f9a（合成日志）" },
+    { "at": "2026-12-01T10:02:30Z", "level": "error", "text": "context deadline exceeded pod=checkout-7f9a（合成日志）" },
+    { "at": "2026-12-01T10:03:10Z", "level": "error", "text": "ordersvc timeout pod=checkout-3c2b（合成日志）" },
+    { "at": "2026-12-01T10:04:02Z", "level": "warn", "text": "retry storm suppressed pod=checkout-3c2b（合成日志）" }
+  ]
+}

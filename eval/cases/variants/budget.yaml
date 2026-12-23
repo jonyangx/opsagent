@@ -1,0 +1,11 @@
+name: variant-budget
+synthetic: true
+fixture: checkout-deploy
+planner:
+  runbook: eval/cases/runbooks/bad-conclude-no-evidence.yaml
+budget:
+  max_steps: 1
+  max_tool_errors: 1
+expect:
+  assertion_fails: evidence_resolves
+  obs_id: obs_9999

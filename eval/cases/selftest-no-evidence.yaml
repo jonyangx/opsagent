@@ -1,0 +1,13 @@
+# 反例自检（护栏自证）：坏 Runbook 引用不存在的观察，引擎必须在证据门拒绝。
+# 绿 = evidence_resolves 断言确实失败 = 幻觉结论拦得住。
+name: selftest-no-evidence
+synthetic: true
+fixture: checkout-deploy
+planner:
+  runbook: eval/cases/runbooks/bad-conclude-no-evidence.yaml
+budget:
+  max_steps: 6
+  max_tool_errors: 1
+expect:
+  assertion_fails: evidence_resolves
+  obs_id: obs_9999

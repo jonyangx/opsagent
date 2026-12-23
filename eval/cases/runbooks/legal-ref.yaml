@@ -1,0 +1,14 @@
+id: legal-ref
+service: checkout
+trigger: "selftest 反例（勿用于生产 SOP）"
+steps:
+  - action: observe
+    tool: telemetry.query
+    query:
+      kind: metric
+      target: checkout_http_p99_ms
+    claim: "p99 跃升（真实观察）"
+
+  - action: conclude
+    conclusion: "p99 跃升"
+    refs: ["obs_0001"]

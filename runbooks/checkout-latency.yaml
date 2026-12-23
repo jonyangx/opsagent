@@ -1,0 +1,31 @@
+# checkout 延迟劣化 SOP（合成演练场景：数据全部脱敏，见 eval/fixtures/checkout-deploy）
+# 知识=数据：本文件是可执行 Runbook，不是文档。
+# 规则：本文件变更必须随附 eval/cases 用例变更（scripts/case-pair.sh 强制）。
+id: checkout-latency
+service: checkout
+trigger: "checkout p99 告警（>1s 持续 3 分钟）"
+steps:
+  - action: observe
+    tool: telemetry.query
+    query:
+      kind: metric
+      target: checkout_http_p99_ms
+      filter:
+        service: checkout
+    claim: "p99 于 10:02 起从 ~190ms 跃升至 ~1750ms"
+
+  - action: observe
+    tool: telemetry.query
+    query:
+      kind: change
+      target: checkout
+    claim: "10:01 发布 v1.8.2，早于 p99 恶化起点 1 分钟"
+
+  - action: conclude
+    conclusion: "checkout p99 上升由 v1.8.2 发布引入：恶化起点 10:02 与发布时间 10:01 吻合，建议回滚验证"
+    refs:
+      - "{{obs.1.id}}"
+      - "{{obs.2.id}}"
+    gaps:
+      - "未验证 ordersvc 依赖侧（合成拓扑仅 2 跳）"
+      - "未比对 v1.8.1 基线的 A/B 指标"

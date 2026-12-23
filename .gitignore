@@ -1,0 +1,9 @@
+# 运行产物（不入库）
+runs/
+eval/out/
+.negtest_work/
+coverage.out
+*.test
+
+# 系统噪音
+.DS_Store

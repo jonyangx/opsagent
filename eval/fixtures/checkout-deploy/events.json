@@ -1,0 +1,17 @@
+{
+  "events": [
+    {
+      "kind": "deploy",
+      "service": "checkout",
+      "version": "v1.8.2",
+      "at": "2026-12-01T10:01:00Z",
+      "by": "synthetic-deployer",
+      "note": "常规发布（合成事件）"
+    },
+    {
+      "kind": "alert",
+      "at": "2026-12-01T10:05:00Z",
+      "text": "checkout p99 high（合成告警）"
+    }
+  ]
+}

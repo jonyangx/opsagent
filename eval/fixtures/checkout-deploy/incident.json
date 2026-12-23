@@ -1,0 +1,13 @@
+{
+  "id": "INC-1001",
+  "title": "checkout p99 告警（合成演练数据）",
+  "severity": "high",
+  "service": "checkout",
+  "window": {
+    "from": "2026-12-01T10:00:00Z",
+    "to": "2026-12-01T10:10:00Z"
+  },
+  "signals": [
+    "checkout_http_p99_ms > 1000 持续 3 分钟（合成告警）"
+  ]
+}

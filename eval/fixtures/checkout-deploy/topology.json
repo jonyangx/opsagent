@@ -1,0 +1,11 @@
+{
+  "edges": [
+    { "from": "checkout", "to": "ordersvc", "protocol": "http" },
+    { "from": "ordersvc", "to": "pg-main", "protocol": "tcp" }
+  ],
+  "nodes": [
+    { "name": "checkout", "type": "service" },
+    { "name": "ordersvc", "type": "service" },
+    { "name": "pg-main", "type": "database" }
+  ]
+}

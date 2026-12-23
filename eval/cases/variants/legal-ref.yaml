@@ -1,0 +1,11 @@
+name: variant-legal-ref
+synthetic: true
+fixture: checkout-deploy
+planner:
+  runbook: eval/cases/runbooks/legal-ref.yaml
+budget:
+  max_steps: 6
+  max_tool_errors: 1
+expect:
+  assertion_fails: evidence_resolves
+  obs_id: obs_9999
