@@ -4,6 +4,7 @@ eval/out/
 .negtest_work/
 coverage.out
 *.test
+/opsagent
 
 # 系统噪音
 .DS_Store
