@@ -27,8 +27,7 @@ while IFS= read -r f; do
   for pat in "${patterns[@]}"; do
     # 白名单：仓库自身 GitHub 地址（wbkunlun/opsagent）是公开仓坐标非内网信息
     if grep -Ein "$pat" "$f" 2>/dev/null | grep -v 'github\.com/wbkunlun' >/dev/null 2>&1; then
-      echo "SECRET-HIT: $f 匹配 /$pat/" >&2
-      grep -Ein "$pat" "$f" 2>/dev/null | grep -v 'github\.com/wbkunlun' >&2
+      echo "SECRET-HIT: 检出敏感内容（已隐藏文件名和匹配值）" >&2
       hits=$((hits + 1))
     fi
   done

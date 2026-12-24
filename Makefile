@@ -2,9 +2,9 @@
 # 本地门禁不依赖 golangci-lint（CI lint job 用官方 action 自装）。
 
 .PHONY: check lint fmt vet test replay replay-update diagnose runbook-validate \
-        secrets agents-md clock negative-tests case-pair coverage verify-evidence check-deps e2e
+        secrets agents-md clock negative-tests case-pair coverage verify-evidence check-deps e2e privacy
 
-check: lint test replay secrets agents-md negative-tests case-pair coverage verify-evidence check-deps e2e
+check: lint test replay secrets agents-md negative-tests case-pair coverage verify-evidence check-deps e2e privacy
 	@echo "== make check: 全部绿 =="
 
 lint: fmt vet clock
@@ -37,6 +37,10 @@ diagnose:
 
 runbook-validate:
 	go run ./cmd/opsagent runbook-validate --runbook runbooks/checkout-latency.yaml
+
+privacy:
+	python3 -B scripts/test_privacy.py
+	python3 -B scripts/check_privacy.py
 
 secrets:
 	bash scripts/check_secrets.sh
