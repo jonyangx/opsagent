@@ -1,0 +1,69 @@
+name: PR review
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  workflows:
+    name: actionlint
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - run: go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
+
+  dependencies:
+    name: dependency-review
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-severity: high
+
+  review:
+    name: opsagent-review
+    runs-on: ubuntu-latest
+    permissions:
+      pull-requests: write
+    # 仅读 API 元数据，不检出或执行 PR 内容。外部贡献与 Dependabot 只生成摘要。
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const pr = context.payload.pull_request
+            const args = { ...context.repo, pull_number: pr.number }
+            const files = await github.paginate(github.rest.pulls.listFiles, { ...args, per_page: 100 })
+            const paths = files.flatMap(f => [f.filename, f.previous_filename].filter(Boolean))
+            const touches = re => paths.some(p => re.test(p))
+            const notes = []
+            if (files.length !== pr.changed_files) notes.push('文件列表不完整，请人工复核全部差异。')
+            if (touches(/^\.github\//)) notes.push('核对工作流令牌权限、外部 PR 隔离和 Action 版本。')
+            if (touches(/^internal\/(tool|exec)\//)) notes.push('核对危险操作拒绝、写入审批和负向测试。')
+            if (touches(/^internal\/(evidence|rca|store)\//)) notes.push('核对证据引用、预算耗尽行为和回放确定性。')
+            if (touches(/^(runbooks|prompt)\//) && !touches(/^eval\/cases\//)) notes.push('缺少伴随评测，请检查 case-pair 豁免理由。')
+            if (touches(/(^|\/)go\.(mod|sum)$/)) notes.push('核对依赖来源和模型 SDK 边界。')
+            if (touches(/\.go$/) && !touches(/_test\.go$/)) notes.push('没有测试文件变动，请确认现有测试覆盖新行为。')
+            const marker = '<!-- opsagent-review -->'
+            const body = [marker, '### opsagent 自动评审', '', `提交 \`${pr.head.sha.slice(0, 12)}\`，共 ${pr.changed_files} 个文件。`, '',
+              ...notes.map(n => '- ' + n), '', '请核对 replay-evidence 中的报告与轨迹。规则检查仅供参考，合并仍需维护者批准。'].join('\n')
+            await core.summary.addRaw(body).write()
+            if (pr.head.repo?.full_name !== pr.base.repo.full_name || pr.user.login === 'dependabot[bot]') return
+            const issue = { ...context.repo, issue_number: pr.number }
+            const comments = await github.paginate(github.rest.issues.listComments, { ...issue, per_page: 100 })
+            const old = comments.find(c => c.user.login === 'github-actions[bot]' && c.body.startsWith(marker))
+            if (old) await github.rest.issues.updateComment({ ...context.repo, comment_id: old.id, body })
+            else await github.rest.issues.createComment({ ...issue, body })
