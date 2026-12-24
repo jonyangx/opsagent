@@ -2,9 +2,9 @@
 # 本地门禁不依赖 golangci-lint（CI lint job 用官方 action 自装）。
 
 .PHONY: check lint fmt vet test replay replay-update diagnose runbook-validate \
-        secrets agents-md clock negative-tests case-pair coverage verify-evidence check-deps
+        secrets agents-md clock negative-tests case-pair coverage verify-evidence check-deps e2e
 
-check: lint test replay secrets agents-md negative-tests case-pair coverage verify-evidence check-deps
+check: lint test replay secrets agents-md negative-tests case-pair coverage verify-evidence check-deps e2e
 	@echo "== make check: 全部绿 =="
 
 lint: fmt vet clock
@@ -56,3 +56,10 @@ case-pair:
 # 安全核心五包合计覆盖率 ≥85%（'先有测试再放量'落数字）
 coverage:
 	@go test -cover ./internal/evidence/ ./internal/rca/ ./internal/tool/ ./internal/exec/ ./internal/store/ ./internal/llmplanner/ | awk '/coverage:/ {pct=$$(NF-2); gsub("%","",pct); sum+=pct; n+=1} END {if (n==0) {print "coverage: no data RED"; exit 1} avg=sum/n; printf "coverage: avg %.1f%% (threshold 85%%, n=%d)\n", avg, n; if (avg < 85) {print "coverage: RED"; exit 1} print "coverage: GREEN"}'
+
+e2e:
+	python3 scripts/e2e.py
+
+.PHONY: release
+release: check
+	python3 scripts/release.py

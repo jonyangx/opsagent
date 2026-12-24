@@ -28,6 +28,8 @@ import (
 	"github.com/wbkunlun/opsagent/internal/tool/telemetry"
 )
 
+var version = "dev"
+
 func main() {
 	if len(os.Args) < 2 {
 		usage()
@@ -35,6 +37,8 @@ func main() {
 	}
 	var err error
 	switch os.Args[1] {
+	case "version", "--version":
+		fmt.Println("opsagent", version)
 	case "diagnose":
 		err = cmdDiagnose(os.Args[2:])
 	case "replay":
@@ -55,6 +59,7 @@ func main() {
 
 func usage() {
 	fmt.Fprint(os.Stderr, `usage:
+  opsagent version
   opsagent diagnose <fixtureDir> --runbook <yaml> [--runs runs]
   opsagent replay [-update] [--root <repoRoot>] <casesDir...>
   opsagent runbook-validate --runbook <yaml> [--fixtures <dir>]

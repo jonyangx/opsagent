@@ -58,3 +58,25 @@
 ### 5. 评审与合入标准
 - PR 需通过 CI 基础检查（代码规范、单元测试、评测回放）并至少获得一名维护者 Review 批准后方可合并。
 - 小步快跑、职责单一：每个 PR 只聚焦一个明确目标，方便评审、追溯与快速回滚。
+
+## 下载与验证
+
+从 [Releases](https://github.com/wbkunlun/opsagent/releases) 下载系统对应的压缩包和 `SHA256SUMS`。Apple Silicon 选 darwin_arm64，Intel Mac 选 darwin_amd64。Linux 和 Windows 按 CPU 选择 amd64 或 arm64。用 `shasum -a 256 文件名` 或 PowerShell 的 `Get-FileHash 文件名` 与清单核对。
+
+解压后进入 opsagent 目录，用随包的合成数据运行。Windows 将 `./opsagent` 换成 `.\opsagent.exe`。
+
+```sh
+./opsagent version
+./opsagent runbook-validate --runbook runbooks/checkout-latency.yaml
+./opsagent diagnose eval/fixtures/checkout-deploy --runbook runbooks/checkout-latency.yaml
+./opsagent replay --root . eval/cases
+./opsagent audit verify eval/out/checkout-deploy-latency/checkout-deploy-latency.events.jsonl
+```
+
+## 端到端测试与发布
+
+- 本地需要 Go（见 go.mod）、Python 3.9+、Git 和 Make。`make e2e` 在临时目录运行 CLI，检查证据引用、篡改拒绝和回放报告。`make check` 包含该测试。
+- `make release` 先执行全部检查，再生成 `dist/<版本>/` 下的六个压缩包与 SHA256SUMS，并在本机验证解压后的 CLI。PR 工作流还会在对应平台逐包测试，供下载试用。
+- 维护者通过 PR 更新 `VERSION`（格式为 v主版本.次版本.修订号）。确认该 PR 合并且主分支 CI 通过后，从已验证的 main 提交创建并推送同名标签。工作流校验标签和提交归属，重新构建并通过各平台测试后才会创建 GitHub Release。普通 PR 不会发布。
+- 已发布版本如有问题，先撤下有问题的 Release，修复后用新版本号发布，保留原标签以便追溯。
+- Apple Silicon 运行器排队时，可在原生 arm64 Mac 上用 Python 3.12+ 对可信构建运行 `python3 scripts/arm64_evidence.py dist/*/*darwin_arm64.tar.gz --record`，提交生成的测试摘要。CI 仅在版本、E2E 脚本、包内全部文件名、内容及执行位相符时复用该次真机结果，其他情况仍在 macOS 上运行。

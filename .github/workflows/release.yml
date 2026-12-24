@@ -1,0 +1,99 @@
+name: Release
+on:
+  pull_request:
+    branches: [main]
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      arm: ${{ steps.apple.outputs.arm }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+      - name: Require a main commit for release tags
+        if: github.ref_type == 'tag'
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - run: make release
+      - id: apple
+        run: |
+          result=$(python3 scripts/arm64_evidence.py dist/*/*darwin_arm64.tar.gz)
+          echo "arm=$result" >> "$GITHUB_OUTPUT"
+      - id: version
+        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: opsagent-${{ steps.version.outputs.version }}
+          path: dist/${{ steps.version.outputs.version }}/
+          if-no-files-found: error
+
+  smoke:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, target: linux_amd64.tar.gz }
+          - { runner: ubuntu-24.04-arm, target: linux_arm64.tar.gz }
+          - runner: ${{ needs.package.outputs.arm == 'matched' && 'ubuntu-latest' || 'macos-26' }}
+            target: darwin_arm64.tar.gz
+          - { runner: macos-15-intel, target: darwin_amd64.tar.gz }
+          - { runner: windows-latest, target: windows_amd64.zip }
+          - { runner: windows-11-arm, target: windows_arm64.zip }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    env:
+      VERSION: ${{ needs.package.outputs.version }}
+      TARGET: ${{ matrix.target }}
+      PYTHONUTF8: '1'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opsagent-${{ needs.package.outputs.version }}
+          path: dist
+      - name: Verify recorded native Apple Silicon E2E against downloaded files
+        if: matrix.target == 'darwin_arm64.tar.gz' && needs.package.outputs.arm == 'matched'
+        run: python3 scripts/arm64_evidence.py dist/*darwin_arm64.tar.gz | grep -x matched
+      - name: Run packaged CLI
+        if: matrix.target != 'darwin_arm64.tar.gz' || needs.package.outputs.arm != 'matched'
+        shell: bash
+        run: |
+          python3 -c 'import shutil,sys; shutil.unpack_archive(sys.argv[1], "dist")' "dist/opsagent_${VERSION}_${TARGET}"
+          python3 scripts/e2e.py dist/opsagent "$VERSION"
+
+  publish:
+    if: github.event_name == 'push' && github.ref_type == 'tag'
+    needs: [package, smoke]
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: opsagent-${{ needs.package.outputs.version }}
+      - name: Publish verified archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sha256sum -c SHA256SUMS
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes \
+            --title "opsagent $GITHUB_REF_NAME" SHA256SUMS opsagent_*.tar.gz opsagent_*.zip
