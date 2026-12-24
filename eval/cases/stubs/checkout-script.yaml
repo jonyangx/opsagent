@@ -23,7 +23,7 @@ responses:
             kind: change
             target: checkout
 
-  - stop_reason: end_turn
+  - stop_reason: tool_use
     tool_calls:
       - id: call_3
         name: conclude

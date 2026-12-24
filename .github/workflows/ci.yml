@@ -28,6 +28,8 @@ jobs:
         run: go vet ./...
       - name: clock injection guard
         run: bash scripts/check_clock.sh
+      - name: model SDK dependency boundary
+        run: bash scripts/check_deps.sh
       # 从源码构建（用 runner 的 go.mod 同版工具链）：预编译二进制旧 Go 版本
       # 无法 lint 新版本模块（实测 go1.24 二进制 vs go1.26.2 模块直接报错）
       - name: golangci-lint (source build)

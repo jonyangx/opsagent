@@ -436,3 +436,120 @@ responses:
 		t.Fatalf("降级轨迹账本必须完整: %v", err)
 	}
 }
+
+// 独立审查修复：规格 §5.2 缺口——refusal / 空响应两形状单列。
+func TestInvalidShapesRefusalAndEmpty(t *testing.T) {
+	cases := []struct {
+		name string
+		yaml string
+	}{
+		{"refusal 附带文本", `
+responses:
+  - {text: "无法协助", stop_reason: refusal}
+  - stop_reason: tool_use
+    tool_calls: [{id: c1, name: observe, args: {tool: telemetry.query, query: {kind: metric, target: m}}}]`},
+		{"空响应", `
+responses:
+  - {stop_reason: end_turn}
+  - stop_reason: tool_use
+    tool_calls: [{id: c1, name: observe, args: {tool: telemetry.query, query: {kind: metric, target: m}}}]`},
+		{"截断响应携带 tool-call 必须拒绝", `
+responses:
+  - stop_reason: max_tokens
+    tool_calls: [{id: c1, name: observe, args: {tool: telemetry.query, query: {kind: metric, target: m}}}]
+  - stop_reason: tool_use
+    tool_calls: [{id: c2, name: observe, args: {tool: telemetry.query, query: {kind: metric, target: m}}}]`},
+		{"refusal 携带 tool-call 必须拒绝", `
+responses:
+  - stop_reason: refusal
+    tool_calls: [{id: c1, name: conclude, args: {conclusion: "c", refs: [{obs_id: obs_0001, claim: "x"}]}}]
+  - stop_reason: tool_use
+    tool_calls: [{id: c2, name: observe, args: {tool: telemetry.query, query: {kind: metric, target: m}}}]`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "s.yaml")
+			if err := writeFile(path, tc.yaml); err != nil {
+				t.Fatal(err)
+			}
+			p := New(mustLoad(t, path), Config{
+				Fallback:   &oneShotPlanner{err: errors.New("fallback 不应被触达")},
+				MaxInvalid: 3, Now: clk(),
+			})
+			a, err := p.Next(context.Background(), snap())
+			if err != nil {
+				t.Fatalf("非法形状应拒绝并恢复: %v", err)
+			}
+			if _, ok := a.(rca.ObserveAction); !ok {
+				t.Fatalf("恢复后应为 observe: %#v", a)
+			}
+		})
+	}
+}
+
+// 独立审查修复：桩 error 槽（YAML error: 字段）→ Complete 返回错误 → 降级。
+func TestStubErrorSlotTriggersDegrade(t *testing.T) {
+	dir := t.TempDir()
+	audit := &store.JSONLStore{Dir: dir}
+	path := filepath.Join(dir, "err-slot.yaml")
+	if err := writeFile(path, `
+responses:
+  - stop_reason: tool_use
+    error: "gateway timeout 504"
+    tool_calls: [{id: c1, name: observe, args: {tool: telemetry.query, query: {kind: metric, target: m}}}]`); err != nil {
+		t.Fatal(err)
+	}
+	p := New(mustLoad(t, path), Config{
+		Fallback: &oneShotPlanner{act: rca.RequestMaterialAction{Need: "n", Why: "w"}},
+		Audit:    audit, RunID: "errslot", Now: clk(),
+	})
+	a, err := p.Next(context.Background(), snap())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := a.(rca.RequestMaterialAction); !ok {
+		t.Fatalf("error 槽应触发降级: %#v", a)
+	}
+	evs, _, _, _ := store.LoadEvents(audit.EventPath("errslot"))
+	degrades := 0
+	for _, e := range evs {
+		if e.Kind == "llm_degrade" {
+			degrades++
+			if !strings.Contains(e.Note, "gateway timeout 504") {
+				t.Fatalf("降级原因应含网关错误: %s", e.Note)
+			}
+		}
+	}
+	if degrades != 1 {
+		t.Fatalf("llm_degrade 应 1 条，实得 %d", degrades)
+	}
+}
+
+// 独立审查修复：降级 sticky 后桩不再被消费（Remaining 断言救活死代码）。
+func TestDegradeStickyDoesNotConsumeStub(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "s.yaml")
+	if err := writeFile(path, `
+responses:
+  - {text: a, stop_reason: end_turn}
+  - {text: b, stop_reason: end_turn}
+  - {text: c, stop_reason: end_turn}
+  - {text: d, stop_reason: end_turn}`); err != nil {
+		t.Fatal(err)
+	}
+	stub := mustLoad(t, path)
+	p := New(stub, Config{
+		Fallback:   &oneShotPlanner{act: rca.RequestMaterialAction{Need: "n", Why: "w"}},
+		MaxInvalid: 2, Now: clk(),
+	})
+	if _, err := p.Next(context.Background(), snap()); err != nil {
+		t.Fatal(err)
+	}
+	consumedAfterDegrade := 4 - stub.Remaining()
+	if _, err := p.Next(context.Background(), snap()); err != nil {
+		t.Fatal(err)
+	}
+	if 4-stub.Remaining() != consumedAfterDegrade {
+		t.Fatal("降级 sticky 后不得再消费桩脚本")
+	}
+}

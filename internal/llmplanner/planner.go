@@ -33,8 +33,7 @@ type Config struct {
 type LLMPlanner struct {
 	client   Client
 	cfg      Config
-	invalid  int // 连续非法计数
-	degraded bool
+	degraded bool // sticky：降级后恒等价 Fallback（绿路径不变的保证）
 }
 
 // New 构造。Fallback 与 Now 必填（nil 即 panic——确定性红线）。
@@ -85,6 +84,11 @@ func (p *LLMPlanner) Next(ctx context.Context, snap *rca.Snapshot) (rca.Action, 
 			p.audit(store.EventKind("llm_invalid"), fmt.Sprintf("无 tool-call（stop=%s text=%.120q）", resp.StopReason, resp.Text))
 			continue // 工具调用吐成正文/max_tokens/refusal/空响应：同一决策内重试
 		}
+		if resp.StopReason != "tool_use" {
+			// 带 tool-call 但截断/拒答：args 可能不完整，不可照单全收
+			p.audit(store.EventKind("llm_invalid"), fmt.Sprintf("stop=%s 携带 tool-call，拒绝（截断/拒答不可信）", resp.StopReason))
+			continue
+		}
 		if len(resp.ToolCalls) > 1 {
 			p.audit(store.EventKind("llm_invalid"), fmt.Sprintf("一次响应含 %d 个 tool-call（要求恰好一个）", len(resp.ToolCalls)))
 			continue
@@ -99,7 +103,6 @@ func (p *LLMPlanner) Next(ctx context.Context, snap *rca.Snapshot) (rca.Action, 
 			p.audit(store.EventKind("llm_invalid"), fmt.Sprintf("call %s(%s): %v", tc.ID, tc.Name, ierr))
 			continue
 		}
-		p.invalid = 0
 		p.audit(store.EventKind("llm_step"), fmt.Sprintf("call %s(%s) → %T", tc.ID, tc.Name, act))
 		return act, nil
 	}
@@ -109,6 +112,9 @@ func (p *LLMPlanner) Next(ctx context.Context, snap *rca.Snapshot) (rca.Action, 
 }
 
 // mapCall 把 tool-call 参数校验后映射为密封 Action（畸形走确定性拒绝，不出旁路决策）。
+// 机制说明（独立审查维度8 认领）：规格 §5.3 的"先过 JSON Schema"按手写校验实现——
+// 校验面 ⊇ ToolDefs 声明的 schema 要求（required/类型/枚举/非空），但无通用 schema
+// 引擎；schema 声明面向模型提示，手写校验面向运行时拒绝，两者同源不同层。
 func (p *LLMPlanner) mapCall(tc ToolCall, snap *rca.Snapshot) (rca.Action, error) {
 	switch tc.Name {
 	case ToolObserve:

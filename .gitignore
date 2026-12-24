@@ -7,3 +7,4 @@ coverage.out
 
 # 系统噪音
 .DS_Store
+.build/

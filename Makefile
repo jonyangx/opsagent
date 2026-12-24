@@ -2,9 +2,9 @@
 # 本地门禁不依赖 golangci-lint（CI lint job 用官方 action 自装）。
 
 .PHONY: check lint fmt vet test replay replay-update diagnose runbook-validate \
-        secrets agents-md clock negative-tests case-pair coverage verify-evidence
+        secrets agents-md clock negative-tests case-pair coverage verify-evidence check-deps
 
-check: lint test replay secrets agents-md negative-tests case-pair coverage verify-evidence
+check: lint test replay secrets agents-md negative-tests case-pair coverage verify-evidence check-deps
 	@echo "== make check: 全部绿 =="
 
 lint: fmt vet clock
@@ -43,6 +43,9 @@ secrets:
 
 agents-md:
 	bash scripts/check_agents_md.sh
+
+check-deps:
+	bash scripts/check_deps.sh
 
 negative-tests:
 	bash scripts/negative-tests/run.sh
