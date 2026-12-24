@@ -1,0 +1,16 @@
+# LLM Planner 桩用例：假模型三步决策（observe→observe→conclude），
+# 判绿零网络零真模型；审计链（llm_step 事件）随套件 verify-evidence 字节级比对。
+name: llm-stub-conclude
+synthetic: true
+fixture: checkout-deploy
+planner:
+  llm_stub: eval/cases/stubs/checkout-script.yaml
+  fallback_runbook: runbooks/checkout-latency.yaml
+budget:
+  max_steps: 6
+  max_tool_errors: 1
+assert:
+  - { diagnosis: {} }
+  - { evidence_resolves: {} }
+  - { cites_cause: { token: "v1.8.2" } }
+  - { max_steps: { at_most: 6 } }

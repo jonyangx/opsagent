@@ -1,0 +1,38 @@
+# LLM Planner 桩脚本（正例）：checkout-deploy 三步决策，与 runbooks/checkout-latency.yaml 同解。
+# 响应顺序即行为契约；obs id 与 evidence.Ledger 序号编号规则一致（obs_0001…）。
+responses:
+  - stop_reason: tool_use
+    tool_calls:
+      - id: call_1
+        name: observe
+        args:
+          tool: telemetry.query
+          query:
+            kind: metric
+            target: checkout_http_p99_ms
+            filter:
+              service: checkout
+
+  - stop_reason: tool_use
+    tool_calls:
+      - id: call_2
+        name: observe
+        args:
+          tool: telemetry.query
+          query:
+            kind: change
+            target: checkout
+
+  - stop_reason: end_turn
+    tool_calls:
+      - id: call_3
+        name: conclude
+        args:
+          conclusion: "checkout p99 上升由 v1.8.2 发布引入：恶化起点 10:02 与发布时间 10:01 吻合，建议回滚验证"
+          refs:
+            - obs_id: obs_0001
+              claim: "p99 于 10:02 起从 ~190ms 跃升至 ~1750ms"
+            - obs_id: obs_0002
+              claim: "10:01 发布 v1.8.2，早于 p99 恶化起点 1 分钟"
+          gaps:
+            - "未验证 ordersvc 依赖侧（合成拓扑仅 2 跳）"

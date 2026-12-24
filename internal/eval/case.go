@@ -68,9 +68,12 @@ func (b budgetYAML) toBudget() rca.Budget {
 	}
 }
 
-// plannerYAML planner 规格（骨架仅 runbook；未来加 LLM 字段）。
+// plannerYAML planner 规格：runbook（确定性）或 llm_stub（假模型桩）二选一。
+// llm_stub 时 fallback_runbook 必填——模型故障/连续非法时降级回确定性绿路径。
 type plannerYAML struct {
-	Runbook string `yaml:"runbook"`
+	Runbook         string `yaml:"runbook"`
+	LLMStub         string `yaml:"llm_stub"`
+	FallbackRunbook string `yaml:"fallback_runbook"`
 }
 
 // caseYAML 用例 YAML 形态。
@@ -167,8 +170,14 @@ func LoadCases(dir string) ([]Case, error) {
 		if !cy.Synthetic {
 			return nil, fmt.Errorf("eval: 用例 %s 缺 synthetic: true（fail-fast，红线）", path)
 		}
-		if cy.Name == "" || cy.Fixture == "" || cy.Planner.Runbook == "" {
-			return nil, fmt.Errorf("eval: 用例 %s 缺 name/fixture/planner.runbook", path)
+		if cy.Name == "" || cy.Fixture == "" {
+			return nil, fmt.Errorf("eval: 用例 %s 缺 name/fixture", path)
+		}
+		if (cy.Planner.Runbook == "") == (cy.Planner.LLMStub == "") {
+			return nil, fmt.Errorf("eval: 用例 %s planner 必须二选一：runbook 或 llm_stub", path)
+		}
+		if cy.Planner.LLMStub != "" && cy.Planner.FallbackRunbook == "" {
+			return nil, fmt.Errorf("eval: 用例 %s llm_stub 缺 fallback_runbook（降级绿路径保证）", path)
 		}
 		asserts, expect, err := cy.normalize()
 		if err != nil {

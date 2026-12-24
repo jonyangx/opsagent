@@ -87,7 +87,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: |
-          go test -cover ./internal/evidence/ ./internal/rca/ ./internal/tool/ ./internal/exec/ ./internal/store/ | awk '/coverage:/ {pct=$(NF-2); gsub("%","",pct); sum+=pct; n+=1} END {if (n==0) {print "coverage: no data RED"; exit 1} avg=sum/n; printf "coverage: avg %.1f%% (threshold 85%%, n=%d)\n", avg, n; if (avg < 85) {print "coverage: RED"; exit 1}}'
+          go test -cover ./internal/evidence/ ./internal/rca/ ./internal/tool/ ./internal/exec/ ./internal/store/ ./internal/llmplanner/ | awk '/coverage:/ {pct=$(NF-2); gsub("%","",pct); sum+=pct; n+=1} END {if (n==0) {print "coverage: no data RED"; exit 1} avg=sum/n; printf "coverage: avg %.1f%% (threshold 85%%, n=%d)\n", avg, n; if (avg < 85) {print "coverage: RED"; exit 1}}'
 
   secrets:
     name: secrets (red line)

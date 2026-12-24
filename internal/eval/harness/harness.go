@@ -21,6 +21,7 @@ import (
 	"github.com/wbkunlun/opsagent/internal/eval"
 	"github.com/wbkunlun/opsagent/internal/evidence"
 	"github.com/wbkunlun/opsagent/internal/incident"
+	"github.com/wbkunlun/opsagent/internal/llmplanner"
 	"github.com/wbkunlun/opsagent/internal/rca"
 	"github.com/wbkunlun/opsagent/internal/runbook"
 	"github.com/wbkunlun/opsagent/internal/store"
@@ -158,16 +159,38 @@ func runCase(ctx context.Context, c eval.Case, o Options, stage string) Report {
 	if err != nil {
 		return fail(eval.AssertDiagnosis, "registry: %v", err)
 	}
-	rb, err := runbook.LoadFile(filepath.Join(o.Root, filepath.FromSlash(c.Planner.Runbook)))
-	if err != nil {
-		return fail(eval.AssertDiagnosis, "runbook: %v", err)
-	}
-	if err := rb.Validate(reg); err != nil {
-		return fail(eval.AssertDiagnosis, "runbook validate: %v", err)
+	audit := &store.JSONLStore{Dir: filepath.Join(stage, c.Name)}
+
+	// planner 二选一：llm_stub（假模型桩+降级兜底）或确定性 runbook。
+	var planner rca.Planner
+	if c.Planner.LLMStub != "" {
+		client, err := llmplanner.NewStubClient(filepath.Join(o.Root, filepath.FromSlash(c.Planner.LLMStub)))
+		if err != nil {
+			return fail(eval.AssertDiagnosis, "stub 加载: %v", err)
+		}
+		fbrb, err := runbook.LoadFile(filepath.Join(o.Root, filepath.FromSlash(c.Planner.FallbackRunbook)))
+		if err != nil {
+			return fail(eval.AssertDiagnosis, "fallback runbook: %v", err)
+		}
+		if err := fbrb.Validate(reg); err != nil {
+			return fail(eval.AssertDiagnosis, "fallback runbook validate: %v", err)
+		}
+		planner = llmplanner.New(client, llmplanner.Config{
+			Fallback: runbook.AsPlanner(fbrb),
+			Audit:    audit, RunID: c.Name, MaxInvalid: 3, Now: evalClock,
+		})
+	} else {
+		rb, err := runbook.LoadFile(filepath.Join(o.Root, filepath.FromSlash(c.Planner.Runbook)))
+		if err != nil {
+			return fail(eval.AssertDiagnosis, "runbook: %v", err)
+		}
+		if err := rb.Validate(reg); err != nil {
+			return fail(eval.AssertDiagnosis, "runbook validate: %v", err)
+		}
+		planner = runbook.AsPlanner(rb)
 	}
 
-	sess := rca.NewSession(inc, reg, tool.NewGate(tool.AutonomyInvestigate), runbook.AsPlanner(rb), c.Budget, evalClock)
-	audit := &store.JSONLStore{Dir: filepath.Join(stage, c.Name)}
+	sess := rca.NewSession(inc, reg, tool.NewGate(tool.AutonomyInvestigate), planner, c.Budget, evalClock)
 	sess.WithAudit(audit, c.Name)
 	res, rerr := sess.Run(ctx)
 
