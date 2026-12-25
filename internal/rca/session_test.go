@@ -228,6 +228,81 @@ func contains(s, sub string) bool {
 	})()
 }
 
+// preflightStub 实现 tool.Reader + tool.Preflighter（主机探针语义的最小桩）。
+type preflightStub struct {
+	spec   tool.Spec
+	err    error
+	checks int
+	reads  int
+}
+
+func (p *preflightStub) Spec() tool.Spec { return p.spec }
+func (p *preflightStub) Check(_ context.Context) error {
+	p.checks++
+	return p.err
+}
+func (p *preflightStub) Read(_ context.Context, _ tool.Query) (json.RawMessage, error) {
+	p.reads++
+	return json.RawMessage(`{"ok":true}`), nil
+}
+
+// 架构不变量（spec 2026-12-25 §4/§8 运行期负测）：预检失败 → gate_deny 审计
+// + reject 账本行，Read 永不执行（零 Observation）。
+func TestSessionPreflightDenyAudited(t *testing.T) {
+	dir := t.TempDir()
+	pf := &preflightStub{
+		spec: tool.Spec{Name: "host.p", Perm: tool.PermReadOnly, Fallback: tool.Fallback{OnError: "abort"}},
+		err:  errors.New("platform mismatch"),
+	}
+	reg := newReg(t, pf)
+	p := &scriptedPlanner{actions: []Action{
+		ObserveAction{Tool: "host.p", Query: tool.Query{Kind: "host", Target: "cpu"}},
+	}}
+	s := NewSession(inc(), reg, tool.NewGate(tool.AutonomyInvestigate), p, Budget{MaxSteps: 5}, clock()).
+		WithAudit(&store.JSONLStore{Dir: dir}, "run-pf")
+	res, err := s.Run(context.Background())
+	if err == nil || !contains(err.Error(), "预检拒绝") {
+		t.Fatalf("预检失败必须拒绝会话: %v", err)
+	}
+	if pf.reads != 0 {
+		t.Fatalf("预检失败后 Read 不得执行（实读 %d 次）", pf.reads)
+	}
+	if pf.checks != 1 {
+		t.Fatalf("Check 必须恰好一次（实得 %d）", pf.checks)
+	}
+	entries := res.Ledger.Entries()
+	if len(entries) != 1 || entries[0].Kind != "reject" {
+		t.Fatalf("账本应只有一行 reject，实得 %+v", entries)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "run-pf.events.jsonl"))
+	if !contains(string(data), `"gate_deny"`) {
+		t.Fatal("审计流必须含 gate_deny 事件")
+	}
+}
+
+// 预检结果全会话缓存：两次 observe 只 Check 一次（spec §4 缓存语义）。
+func TestSessionPreflightCached(t *testing.T) {
+	pf := &preflightStub{spec: tool.Spec{Name: "host.p", Perm: tool.PermReadOnly, Fallback: tool.Fallback{OnError: "abort"}}}
+	reg := newReg(t, pf)
+	diag, _ := evidence.NewDiagnosis("结论", []evidence.Ref{{ObsID: "obs_0001", Claim: "探针观察"}}, nil)
+	p := &scriptedPlanner{actions: []Action{
+		ObserveAction{Tool: "host.p", Query: tool.Query{Kind: "host", Target: "cpu"}},
+		ObserveAction{Tool: "host.p", Query: tool.Query{Kind: "host", Target: "memory"}},
+		ConcludeAction{Diag: diag},
+	}}
+	s := NewSession(inc(), reg, tool.NewGate(tool.AutonomyInvestigate), p, Budget{MaxSteps: 5}, clock())
+	res, err := s.Run(context.Background())
+	if err != nil || res.Diagnosis == nil {
+		t.Fatalf("预检通过应跑至结论: %v", err)
+	}
+	if pf.checks != 1 {
+		t.Fatalf("两次 observe 只应预检一次（实得 %d）", pf.checks)
+	}
+	if pf.reads != 2 {
+		t.Fatalf("应读取两次（实得 %d）", pf.reads)
+	}
+}
+
 // 墙钟预算：注入时钟推进超限 → 诚实 nil 诊断。
 func TestSessionWallClockBudget(t *testing.T) {
 	base := time.Date(2026, 12, 1, 10, 12, 0, 0, time.UTC)

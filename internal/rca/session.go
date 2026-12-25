@@ -2,7 +2,8 @@
 //
 // Run 循环不变量（事实优先，引擎强制而非提示词约束）：
 //   - Observe → Gate.Allow（拒绝转 gate_deny 审计）→ Registry.Get
-//     （未注册 = 不变量错误）→ Reader.Read → Ledger.Append。
+//     （未注册 = 不变量错误）→ Preflighter.Check（首次调用，结果缓存；
+//     失败转 gate_deny 审计与 reject 账本行，Read 永不执行）→ Reader.Read → Ledger.Append。
 //   - Conclude → 逐引用 Ledger.Resolve（幻觉引用在此被拒）→ 落 conclude 行 → 终止。
 //   - RequestMaterial → 落账本行 + 审计事件，继续循环（决策自治：向人索取资料，
 //     骨架期只留痕不投递）。
@@ -88,14 +89,15 @@ type Result struct {
 
 // Session RCA 会话。
 type Session struct {
-	inc     incident.Incident
-	reg     *tool.Registry
-	gate    *tool.Gate
-	planner Planner
-	budget  Budget
-	now     func() time.Time
-	runID   string
-	audit   *store.JSONLStore // 可选：执行事件审计流
+	inc       incident.Incident
+	reg       *tool.Registry
+	gate      *tool.Gate
+	planner   Planner
+	budget    Budget
+	now       func() time.Time
+	runID     string
+	audit     *store.JSONLStore // 可选：执行事件审计流
+	preflight map[string]error  // 工具预检结果缓存（全会话 Check 恰好一次）
 }
 
 // NewSession 构造会话。now 必须注入（确定性红线）。
@@ -171,6 +173,24 @@ func (s *Session) Run(ctx context.Context) (*Result, error) {
 				note := fmt.Sprintf("observe %q: %v", a.Tool, err)
 				ledger.AppendEntry("reject", nil, note)
 				return fail(store.EventGateDeny, fmt.Errorf("rca: gate 拒绝: %w", err))
+			}
+			// 运行前能力预检（tool.Preflighter 可选实现，主机探针必须实现）：
+			// 结果全会话缓存；失败语义等同 gate 拒绝——reject 账本行 + gate_deny 审计，
+			// Read 永不执行（不支持的环境产不出数据）。
+			if pf, ok := rd.(tool.Preflighter); ok {
+				cerr, seen := s.preflight[a.Tool]
+				if !seen {
+					cerr = pf.Check(ctx)
+					if s.preflight == nil {
+						s.preflight = make(map[string]error, 1)
+					}
+					s.preflight[a.Tool] = cerr
+				}
+				if cerr != nil {
+					note := fmt.Sprintf("observe %q: 预检失败: %v", a.Tool, cerr)
+					ledger.AppendEntry("reject", nil, note)
+					return fail(store.EventGateDeny, fmt.Errorf("rca: %s 预检拒绝: %w", a.Tool, cerr))
+				}
 			}
 			q := a.Query
 			if !q.ValidKind() {

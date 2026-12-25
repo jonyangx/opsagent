@@ -37,14 +37,17 @@ type response struct {
 	SHA   string          `json:"sha256"`
 }
 
+// recorder 单工具快照核对器：包装一个 Reader，记录实际调用并对照冻结清单。
 type recorder struct {
 	tool.Reader
-	expected []response
+	expected []response // 清单中属于本工具的条目（允许是实际调用的超集）
 	actual   []response
 }
 
+// newRecorders 为每个 reader 构造核对器（共享 <dir>/tool_cache.json 冻结清单）。
 // 预期摘要由随 fixture 提交的独立清单提供，replay 不生成或更新清单。
-func newRecorder(dir string, reader tool.Reader) (*recorder, error) {
+// 清单含未注册工具名 = 清单漂移 = 红灯（多工具 fixture 演进的漂移检测）。
+func newRecorders(dir string, readers []tool.Reader) ([]*recorder, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "tool_cache.json"))
 	if err != nil {
 		return nil, err
@@ -64,7 +67,27 @@ func newRecorder(dir string, reader tool.Reader) (*recorder, error) {
 	if json.Unmarshal(b, &m) != nil || m.Version != 1 || len(m.Responses) == 0 {
 		return nil, fmt.Errorf("工具快照清单版本或内容非法")
 	}
-	return &recorder{Reader: reader, expected: m.Responses}, nil
+	byName := make(map[string]bool, len(readers))
+	for _, rd := range readers {
+		byName[rd.Spec().Name] = true
+	}
+	for _, resp := range m.Responses {
+		if !byName[resp.Tool] {
+			return nil, fmt.Errorf("工具快照清单含未注册工具 %q（清单漂移）", resp.Tool)
+		}
+	}
+	recs := make([]*recorder, 0, len(readers))
+	for _, rd := range readers {
+		name := rd.Spec().Name
+		rec := &recorder{Reader: rd}
+		for _, resp := range m.Responses {
+			if resp.Tool == name {
+				rec.expected = append(rec.expected, resp)
+			}
+		}
+		recs = append(recs, rec)
+	}
+	return recs, nil
 }
 
 func (r *recorder) Read(ctx context.Context, q tool.Query) (json.RawMessage, error) {
@@ -84,16 +107,20 @@ func (r *recorder) Read(ctx context.Context, q tool.Query) (json.RawMessage, err
 	return data, nil
 }
 
-// 按实际调用次序与落盘观察逐项核对，不能仅凭轨迹内重算的 ProofHash 放行。
+// verify 按实际调用次序与落盘观察逐项核对（仅配对本工具的 observe 行），
+// 不能仅凭轨迹内重算的 ProofHash 放行。
 func (r *recorder) verify(entries []evidence.Entry) error {
 	i := 0
 	for _, e := range entries {
-		if e.Kind != "observe" && e.Obs == nil {
+		if e.Kind != "observe" || e.Obs == nil {
 			continue
 		}
 		o := e.Obs
-		if e.Kind != "observe" || o == nil || i >= len(r.actual) {
-			return fmt.Errorf("轨迹第 %d 行观察与调用不匹配", e.Seq)
+		if o.Tool != r.Spec().Name {
+			continue // 其他工具的观察由对应核对器负责
+		}
+		if i >= len(r.actual) {
+			return fmt.Errorf("观察 %s 无对应工具调用记录", o.ID)
 		}
 		call := r.actual[i]
 		i++
@@ -118,7 +145,7 @@ func (r *recorder) verify(entries []evidence.Entry) error {
 		}
 	}
 	if i != len(r.actual) {
-		return fmt.Errorf("轨迹遗漏工具返回")
+		return fmt.Errorf("工具 %s 的 %d 条调用记录未全部落盘", r.Spec().Name, len(r.actual)-i)
 	}
 	return nil
 }

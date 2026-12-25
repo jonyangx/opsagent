@@ -1,0 +1,16 @@
+{
+  "domain": "cpu",
+  "probe": "ebpf-fixture",
+  "window": { "from": "2026-12-01T10:00:00Z", "to": "2026-12-01T10:10:00Z" },
+  "cores": 8,
+  "usage_percent": 95.2,
+  "runqueue_delay_ms_p99": 18.4,
+  "oncpu_total_samples": 1000,
+  "oncpu_top_stacks": [
+    { "stack": "root;handle_request;json_encode", "count": 620, "share": 0.62 },
+    { "stack": "root;handle_request;db_query", "count": 180, "share": 0.18 },
+    { "stack": "root;gc_pause", "count": 120, "share": 0.12 },
+    { "stack": "root;handle_request;render", "count": 60, "share": 0.06 },
+    { "stack": "root;other", "count": 20, "share": 0.02 }
+  ]
+}

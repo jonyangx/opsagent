@@ -1,0 +1,14 @@
+{
+  "domain": "memory",
+  "probe": "ebpf-fixture",
+  "window": { "from": "2026-12-01T10:00:00Z", "to": "2026-12-01T10:10:00Z" },
+  "mem_used_percent": 71.5,
+  "swap_used_percent": 0,
+  "page_faults_total": 48210,
+  "major_page_faults_total": 12,
+  "oom_kill_events": 0,
+  "top_rss": [
+    { "pid": 4242, "comm": "ordersvc", "rss_mb": 812 },
+    { "pid": 880, "comm": "envoy", "rss_mb": 96 }
+  ]
+}

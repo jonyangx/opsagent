@@ -46,8 +46,26 @@ if [ "${ep_hits}" -gt 0 ]; then
   fail=1
 fi
 
+# ④ 主机工具包互不 import（spec 2026-12-25 §4 不变量3：探针数据经证据账本/
+#    文件交接，不直连——防上帝包与隐式耦合；ebpf/flamegraph 互不 import，
+#    二者也不 import telemetry）
+for pkg in internal/tool/ebpf internal/tool/flamegraph; do
+  case "${pkg}" in
+    internal/tool/ebpf) others="flamegraph telemetry" ;;
+    internal/tool/flamegraph) others="ebpf telemetry" ;;
+  esac
+  for other in ${others}; do
+    hits=$(go list -f '{{range .Imports}}{{println .}}{{end}}' "./${pkg}" 2>/dev/null \
+      | grep -c "internal/tool/${other}$" || true)
+    if [ "${hits}" -gt 0 ]; then
+      echo "check_deps: RED — ${pkg} imports internal/tool/${other}（主机工具互不 import，数据经账本/文件交接）" >&2
+      fail=1
+    fi
+  done
+done
+
 if [ "${fail}" -ne 0 ]; then
   echo "check_deps: RED" >&2
   exit 1
 fi
-echo "check_deps: GREEN (repo-wide SDK clean, import direction clean, no hardcoded endpoints)"
+echo "check_deps: GREEN (repo-wide SDK clean, import direction clean, no hardcoded endpoints, host tools decoupled)"

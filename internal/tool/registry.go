@@ -14,6 +14,15 @@ type Reader interface {
 	Read(ctx context.Context, q Query) (json.RawMessage, error)
 }
 
+// Preflighter 运行能力预检（可选实现；主机探针工具必须实现）。
+//
+// 引擎二道闸之外的第三道闸（注册期类型隔离 → Gate 权限裁决 → 运行前能力预检）：
+// 只读循环在首次调用前执行 Check；失败转 gate_deny 审计事件与 reject 账本行，
+// 工具的 Read 永不执行——不支持的环境物理上产不出数据（spec 2026-12-25 §4）。
+type Preflighter interface {
+	Check(ctx context.Context) error
+}
+
 // Mutation 写操作载荷（接口位，骨架零实现）。
 type Mutation struct {
 	Payload json.RawMessage `json:"payload"`

@@ -1,6 +1,7 @@
 package harness
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -207,11 +208,21 @@ func TestCaseFailures(t *testing.T) {
 	}
 }
 
+// namedReader 提供确定 Spec 的最小 Reader（recorder 内嵌非 nil 才可核对）。
+type namedReader struct {
+	tool.Reader
+	name string
+}
+
+func (n namedReader) Spec() tool.Spec {
+	return tool.Spec{Name: n.name, Perm: tool.PermReadOnly, Fallback: tool.Fallback{OnError: "abort"}}
+}
+
 func TestSnapshotMismatch(t *testing.T) {
 	q := json.RawMessage(`{"a":1,"b":2}`)
 	data := json.RawMessage(`{"n":1}`)
 	call := response{"tool", q, digest(data)}
-	r := recorder{actual: []response{call}, expected: []response{{"tool", json.RawMessage(`{"b":2,"a":1}`), call.SHA}}}
+	r := recorder{Reader: namedReader{name: "tool"}, actual: []response{call}, expected: []response{{"tool", json.RawMessage(`{"b":2,"a":1}`), call.SHA}}}
 	obs := &evidence.Observation{Tool: "tool", Query: q, Data: data, ProofHash: evidence.Proof("tool", q, data)}
 	rows := []evidence.Entry{{Kind: "observe", Obs: obs}}
 	if err := r.verify(rows); err != nil {
@@ -243,8 +254,93 @@ func TestBadManifest(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if _, err := newRecorder(dir, nil); err == nil {
+		if _, err := newRecorders(dir, nil); err == nil {
 			t.Fatal("missing or invalid manifest accepted")
+		}
+	}
+}
+
+// 清单漂移：manifest 含未构造工具名 → 红灯（多工具 fixture 演进的漂移检测）。
+func TestManifestDrift(t *testing.T) {
+	dir := t.TempDir()
+	if err := writeManifest(dir, []response{{Tool: "ghost.query", Query: json.RawMessage(`{"kind":"metric"}`), SHA: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newRecorders(dir, []tool.Reader{namedReader{name: "real.query"}}); err == nil {
+		t.Fatal("清单含未注册工具必须拒绝")
+	}
+	// 合法：清单条目全部落在已构造工具内
+	if err := writeManifest(dir, []response{{Tool: "real.query", Query: json.RawMessage(`{"kind":"metric"}`), SHA: "x"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := newRecorders(dir, []tool.Reader{namedReader{name: "real.query"}}); err != nil {
+		t.Fatalf("合法清单不应拒绝: %v", err)
+	}
+}
+
+// BuildReaders：token→Reader 唯一映射（组合根）的契约。
+func TestBuildReaders(t *testing.T) {
+	dir := filepath.Join(root, "eval/fixtures/host-cpu-saturation")
+	rs, err := BuildReaders(dir, []string{"telemetry"}, nil)
+	if err != nil || len(rs) != 1 || rs[0].Spec().Name != "telemetry.query" {
+		t.Fatalf("telemetry token: %v", err)
+	}
+	rs, err = BuildReaders(dir, []string{"host", "flamegraph"}, nil)
+	if err != nil || len(rs) != 2 || rs[0].Spec().Name != "host.probe" || rs[1].Spec().Name != "flamegraph.analyze" {
+		t.Fatalf("host/flamegraph tokens: %v", err)
+	}
+	// host 探针实现 Preflighter 且在 fixture 域齐备时预检通过
+	pf, ok := rs[0].(tool.Preflighter)
+	if !ok {
+		t.Fatal("host Reader 必须实现 tool.Preflighter")
+	}
+	if err := pf.Check(t.Context()); err != nil {
+		t.Fatalf("fixture 域齐备 Check 应通过: %v", err)
+	}
+	if _, err := BuildReaders(dir, []string{"nope"}, nil); err == nil {
+		t.Fatal("未知 token 必须拒绝")
+	}
+	if _, err := BuildReaders(dir, []string{"host"}, []string{"gpu"}); err == nil {
+		t.Fatal("非法探针域必须拒绝")
+	}
+}
+
+// 生成与入库一致（不变量）：GenerateManifest 对仓库用例集的输出必须与
+// 随 fixture 入库的清单字节一致——清单不可能与 Reader 映射漂移。
+func TestGenerateManifestMatchesRepo(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"eval/fixtures", "eval/cases", "runbooks"} {
+		if err := os.CopyFS(filepath.Join(dir, name), os.DirFS(filepath.Join(root, name))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cs, err := eval.LoadCases(filepath.Join(dir, "eval/cases"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := GenerateManifest(dir, cs); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(filepath.Join(root, "eval/fixtures"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		for _, f := range []string{"tool_cache.json", "tool_cache.sha256"} {
+			got, err := os.ReadFile(filepath.Join(dir, "eval/fixtures", e.Name(), f))
+			if err != nil {
+				t.Fatalf("%s/%s: %v", e.Name(), f, err)
+			}
+			want, err := os.ReadFile(filepath.Join(root, "eval/fixtures", e.Name(), f))
+			if err != nil {
+				t.Fatalf("%s/%s: %v", e.Name(), f, err)
+			}
+			if !bytes.Equal(got, want) {
+				t.Fatalf("%s/%s 与入库清单不一致（先跑 make toolcache 或 scripts/toolcache 重建）", e.Name(), f)
+			}
 		}
 	}
 }

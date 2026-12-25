@@ -26,11 +26,228 @@ import (
 	"github.com/wbkunlun/opsagent/internal/runbook"
 	"github.com/wbkunlun/opsagent/internal/store"
 	"github.com/wbkunlun/opsagent/internal/tool"
+	"github.com/wbkunlun/opsagent/internal/tool/ebpf"
+	"github.com/wbkunlun/opsagent/internal/tool/flamegraph"
+	"github.com/wbkunlun/opsagent/internal/tool/hostprobe"
 	"github.com/wbkunlun/opsagent/internal/tool/telemetry"
+	"gopkg.in/yaml.v3"
 )
 
 // evalClock 评测固定时钟（确定性红线：internal 禁直调 time.Now）。
 func evalClock() time.Time { return time.Date(2026, 12, 1, 10, 12, 0, 0, time.UTC) }
+
+// BuildReaders 工具 token → Reader 的唯一映射（组合根；cmd 与清单生成器共用，
+// 防第二映射源漂移）。token 词表见 eval.validToolToken（DSL 锁死）；
+// host/flamegraph 经 hostprobe 适配（预检缓存 + tool.Reader）。
+// hostDomains 非空时限定 host.probe 启用域（评测传 nil = 首批全部）。
+func BuildReaders(fixtureDir string, tokens []string, hostDomains []string) ([]tool.Reader, error) {
+	readers := make([]tool.Reader, 0, len(tokens))
+	for _, tok := range tokens {
+		switch tok {
+		case "telemetry":
+			readers = append(readers, telemetry.NewReader(&telemetry.FileSource{Root: fixtureDir}))
+		case "host":
+			p, err := ebpf.NewFixtureProbe(fixtureDir, hostDomains)
+			if err != nil {
+				return nil, fmt.Errorf("host 探针: %w", err)
+			}
+			readers = append(readers, hostprobe.NewReader(p))
+		case "flamegraph":
+			readers = append(readers, hostprobe.NewReader(flamegraph.NewFixtureProbe(fixtureDir)))
+		default:
+			return nil, fmt.Errorf("harness: 未知工具 token %q（DSL 词表：telemetry|host|flamegraph）", tok)
+		}
+	}
+	return readers, nil
+}
+
+// GenerateManifest 为全部用例涉及的 fixture 生成工具快照清单
+// （<fixtureDir>/tool_cache.json + .sha256）。
+//
+// 并集语义：同一 fixture 可被多个用例共享（runbook 用例 + llm_stub 用例），
+// 清单 = 全部用例可能触发的 (tool, query) → sha 并集（核对器允许清单是单次
+// 回放实际调用的超集）。来源：runbook observe 步骤 + llm_stub 桩脚本的
+// observe tool_calls（桩会真实驱动 Reader，必须有对应快照键）。
+// 逐查询调用真实 Reader，摘要与 replay 核对逻辑共用同一套 canonical 规则——
+// 生成与核对不互洽即回放红灯，清单不可能凭空捏造。
+func GenerateManifest(root string, cases []eval.Case) error {
+	type acc struct {
+		responses []response
+		seen      map[string]bool // canonical(tool+query) 去重（重复条目会让 verify matches!=1）
+	}
+	byFixture := map[string]*acc{}
+	var fixtureOrder []string
+	add := func(fixture string, resp response, ckey string) {
+		a := byFixture[fixture]
+		if a == nil {
+			a = &acc{seen: map[string]bool{}}
+			byFixture[fixture] = a
+			fixtureOrder = append(fixtureOrder, fixture)
+		}
+		if a.seen[ckey] {
+			return
+		}
+		a.seen[ckey] = true
+		a.responses = append(a.responses, resp)
+	}
+	ctx := context.Background()
+	for _, c := range cases {
+		fixtureDir := filepath.Join(root, "eval", "fixtures", c.Fixture)
+		readers, err := BuildReaders(fixtureDir, c.Tools, nil)
+		if err != nil {
+			return fmt.Errorf("manifest %s: %w", c.Name, err)
+		}
+		byName := make(map[string]tool.Reader, len(readers))
+		for _, rd := range readers {
+			byName[rd.Spec().Name] = rd
+		}
+		calls, err := manifestQueries(root, c)
+		if err != nil {
+			return fmt.Errorf("manifest %s: %w", c.Name, err)
+		}
+		for _, qc := range calls {
+			rd, ok := byName[qc.tool]
+			if !ok {
+				return fmt.Errorf("manifest %s: 查询引用未构造工具 %q（词表内未注册）", c.Name, qc.tool)
+			}
+			data, err := rd.Read(ctx, qc.query)
+			if err != nil {
+				return fmt.Errorf("manifest %s: %s: %w", c.Name, qc.tool, err)
+			}
+			key, err := json.Marshal(qc.query)
+			if err != nil {
+				return err
+			}
+			sum, err := canonicalDigest(data)
+			if err != nil {
+				return err
+			}
+			ckey, err := canonicalDigest(key)
+			if err != nil {
+				return err
+			}
+			add(c.Fixture, response{Tool: qc.tool, Query: key, SHA: sum}, qc.tool+"|"+ckey)
+		}
+	}
+	for _, fixture := range fixtureOrder {
+		a := byFixture[fixture]
+		// 条目规范有序（tool、canonical query 字典序）：清单是内容寻址的，
+		// 顺序与用例遍历序无关，避免遍历顺序漂移造成无意义 diff。
+		resps := a.responses
+		for i := 1; i < len(resps); i++ {
+			for j := i; j > 0 && lessResponse(resps[j], resps[j-1]); j-- {
+				resps[j], resps[j-1] = resps[j-1], resps[j]
+			}
+		}
+		if err := writeManifest(filepath.Join(root, "eval", "fixtures", fixture), resps); err != nil {
+			return fmt.Errorf("manifest fixture %s: %w", fixture, err)
+		}
+	}
+	return nil
+}
+
+// queryCall 清单生成的一条查询（工具名 + 查询）。
+type queryCall struct {
+	tool  string
+	query tool.Query
+}
+
+// manifestQueries 收集用例的全部可能查询：runbook observe 步骤，或
+// llm_stub 桩脚本 observe tool_calls（args.query 经 JSON 归一化；
+// 与 llmplanner 桩脚本形态对齐的最小结构，不 import 模型层）。
+func manifestQueries(root string, c eval.Case) ([]queryCall, error) {
+	if c.Planner.Runbook != "" {
+		rb, err := runbook.LoadFile(filepath.Join(root, filepath.FromSlash(c.Planner.Runbook)))
+		if err != nil {
+			return nil, err
+		}
+		var out []queryCall
+		for i, st := range rb.Steps {
+			if st.Action != "observe" {
+				continue
+			}
+			if st.Query.Kind == "" || st.Query.Target == "" {
+				return nil, fmt.Errorf("runbook 步骤 %d: query.kind/target 必填", i+1)
+			}
+			out = append(out, queryCall{st.Tool, tool.Query{Kind: st.Query.Kind, Target: st.Query.Target, Filter: st.Query.Filter}})
+		}
+		if len(out) == 0 {
+			return nil, fmt.Errorf("runbook %s 无 observe 步骤", c.Planner.Runbook)
+		}
+		return out, nil
+	}
+	data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(c.Planner.LLMStub)))
+	if err != nil {
+		return nil, err
+	}
+	var sc struct {
+		Responses []struct {
+			ToolCalls []struct {
+				Name string         `yaml:"name"`
+				Args map[string]any `yaml:"args"`
+			} `yaml:"tool_calls"`
+		} `yaml:"responses"`
+	}
+	if err := yaml.Unmarshal(data, &sc); err != nil {
+		return nil, fmt.Errorf("桩脚本 YAML 非法: %w", err)
+	}
+	var out []queryCall
+	for ri, r := range sc.Responses {
+		for ci, tc := range r.ToolCalls {
+			if tc.Name != "observe" {
+				continue
+			}
+			t, _ := tc.Args["tool"].(string)
+			if t == "" {
+				return nil, fmt.Errorf("桩脚本 response[%d] call[%d]: observe 缺 tool", ri+1, ci+1)
+			}
+			qb, err := json.Marshal(tc.Args["query"])
+			if err != nil {
+				return nil, err
+			}
+			var q tool.Query
+			if err := json.Unmarshal(qb, &q); err != nil {
+				return nil, fmt.Errorf("桩脚本 response[%d] call[%d]: query 非法: %w", ri+1, ci+1, err)
+			}
+			out = append(out, queryCall{t, q})
+		}
+	}
+	if len(out) == 0 {
+		return nil, fmt.Errorf("桩脚本 %s 无 observe 调用", c.Planner.LLMStub)
+	}
+	return out, nil
+}
+
+// lessResponse 清单条目排序谓词：tool 升序，canonical query 升序（确定性）。
+func lessResponse(a, b response) bool {
+	if a.Tool != b.Tool {
+		return a.Tool < b.Tool
+	}
+	da, _ := canonicalDigest(a.Query)
+	db, _ := canonicalDigest(b.Query)
+	return da < db
+}
+
+// writeManifest 落盘清单 + 独立摘要（canonicalDigest 自证，供 newRecorders 复核）。
+func writeManifest(fixtureDir string, responses []response) error {
+	m := struct {
+		Version   int        `json:"version"`
+		Responses []response `json:"responses"`
+	}{Version: 1, Responses: responses}
+	b, err := json.MarshalIndent(m, "", "  ")
+	if err != nil {
+		return err
+	}
+	b = append(b, '\n')
+	if err := os.WriteFile(filepath.Join(fixtureDir, "tool_cache.json"), b, 0o644); err != nil {
+		return err
+	}
+	sum, err := canonicalDigest(b)
+	if err != nil {
+		return err
+	}
+	return os.WriteFile(filepath.Join(fixtureDir, "tool_cache.sha256"), []byte(sum+"\n"), 0o644)
+}
 
 // Options runner 选项。
 type Options struct {
@@ -151,11 +368,19 @@ func runCase(ctx context.Context, c eval.Case, o Options, stage string) Report {
 		return fail(eval.AssertDiagnosis, "incident 非法: %v", err)
 	}
 
-	rec, err := newRecorder(fixtureDir, telemetry.NewReader(&telemetry.FileSource{Root: fixtureDir}))
+	readers, err := BuildReaders(fixtureDir, c.Tools, nil)
+	if err != nil {
+		return fail(eval.AssertDiagnosis, "工具构造: %v", err)
+	}
+	recs, err := newRecorders(fixtureDir, readers)
 	if err != nil {
 		return fail(eval.AssertEvidence, "工具快照: %v", err)
 	}
-	reg, err := tool.NewRegistry(rec)
+	regReaders := make([]tool.Reader, len(recs))
+	for i, rec := range recs {
+		regReaders[i] = rec
+	}
+	reg, err := tool.NewRegistry(regReaders...)
 	if err != nil {
 		return fail(eval.AssertDiagnosis, "registry: %v", err)
 	}
@@ -210,8 +435,10 @@ func runCase(ctx context.Context, c eval.Case, o Options, stage string) Report {
 	if err != nil {
 		return fail(eval.AssertEvidence, "轨迹: %v", err)
 	}
-	if err = rec.verify(rows); err != nil {
-		return fail(eval.AssertEvidence, "%v", err)
+	for _, rec := range recs {
+		if err = rec.verify(rows); err != nil {
+			return fail(eval.AssertEvidence, "%v", err)
+		}
 	}
 	rep.TraceFile = filepath.Join(o.OutDir, c.Name, "trace.jsonl")
 	rep.ChainDigest = digest(trace)

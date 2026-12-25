@@ -43,13 +43,14 @@ func (f Fallback) valid() bool {
 	return false
 }
 
-// Spec 工具自描述：名称、说明、权限级别、回退策略。
+// Spec 工具自描述：名称、说明、权限级别、回退策略、运行能力要求。
 // 工具清单不进文档——Spec() 就是唯一清单来源（AGENTS.md 散文预算原则）。
 type Spec struct {
-	Name     string    `yaml:"name" json:"name"`         // 全局唯一，点分名如 "telemetry.query"
-	Desc     string    `yaml:"desc" json:"desc"`         // 说明
-	Perm     PermLevel `yaml:"perm" json:"perm"`         // 必填
-	Fallback Fallback  `yaml:"fallback" json:"fallback"` // 必填
+	Name         string       `yaml:"name" json:"name"`                                     // 全局唯一，点分名如 "telemetry.query"
+	Desc         string       `yaml:"desc" json:"desc"`                                     // 说明
+	Perm         PermLevel    `yaml:"perm" json:"perm"`                                     // 必填
+	Fallback     Fallback     `yaml:"fallback" json:"fallback"`                             // 必填
+	Requirements Requirements `yaml:"requirements,omitempty" json:"requirements,omitempty"` // 可选：主机探针声明平台/内核/特权/资源上限
 }
 
 // Validate 构造期校验：权限级别与回退策略缺失或非法即 error。
@@ -63,20 +64,25 @@ func (s Spec) Validate() error {
 	if !s.Fallback.valid() {
 		return fmt.Errorf("tool spec %q: 非法回退策略 %q", s.Name, s.Fallback.OnError)
 	}
+	if err := s.Requirements.Validate(); err != nil {
+		return fmt.Errorf("tool spec %q: %w", s.Name, err)
+	}
 	return nil
 }
 
-// Query 只读查询：遥测/日志/链路/事件/拓扑/变更。
+// Query 只读查询：遥测/日志/链路/事件/拓扑/变更/主机观测/剖析数据。
 type Query struct {
-	Kind   string            `yaml:"kind" json:"kind"`     // metric|log|trace|event|topology|change
-	Target string            `yaml:"target" json:"target"` // 查询目标（指标名/服务名等）
+	Kind   string            `yaml:"kind" json:"kind"`     // metric|log|trace|event|topology|change|host|profile
+	Target string            `yaml:"target" json:"target"` // 查询目标（指标名/服务名/探针域/profile 名等）
 	Filter map[string]string `yaml:"filter" json:"filter"` // 过滤条件
 }
 
 // ValidKind 查询种类枚举校验（Parse/Validate 期即拒，红线 #9）。
+// host/profile 由 2026-12-25 工具插件架构 spec §3 扩展（D21 评审项落地）：
+// telemetry 数据源对二者显式报"无数据源"（诚实失败），只有主机工具消费。
 func (q Query) ValidKind() bool {
 	switch q.Kind {
-	case "metric", "log", "trace", "event", "topology", "change":
+	case "metric", "log", "trace", "event", "topology", "change", "host", "profile":
 		return true
 	}
 	return false

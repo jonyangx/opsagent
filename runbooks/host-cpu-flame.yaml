@@ -1,0 +1,40 @@
+# ordersvc CPU 饱和 SOP（合成演练场景：数据全部脱敏，见 eval/fixtures/host-cpu-saturation）
+# 知识=数据：本文件是可执行 Runbook，不是文档。
+# 规则：本文件变更必须随附 eval/cases 用例变更（scripts/case-pair.sh 强制）。
+# 主机探针证据链示例：telemetry 指标 → host.probe 探针 → flamegraph.analyze 聚合 → 结论。
+id: host-cpu-flame
+service: ordersvc
+trigger: "ordersvc CPU 使用率告警（>90% 持续 3 分钟）"
+steps:
+  - action: observe
+    tool: telemetry.query
+    query:
+      kind: metric
+      target: ordersvc_cpu_percent
+      filter:
+        service: ordersvc
+    claim: "ordersvc CPU 使用率于 10:02 起从 ~44% 跃升至 ~95%"
+
+  - action: observe
+    tool: host.probe
+    query:
+      kind: host
+      target: cpu
+    claim: "on-CPU top1 栈 handle_request→json_encode 占 62%（样本 620/1000）"
+
+  - action: observe
+    tool: flamegraph.analyze
+    query:
+      kind: profile
+      target: cpu
+    claim: "火焰图聚合确认热点栈 root;handle_request;json_encode 计数 620/1000"
+
+  - action: conclude
+    conclusion: "ordersvc CPU 饱和（10:02 起 ~95%）由 json_encode 热点栈主导（62% on-CPU）；建议对该函数做 targeted profiling 并复核 v2.3.1 变更内容"
+    refs:
+      - "{{obs.1.id}}"
+      - "{{obs.2.id}}"
+      - "{{obs.3.id}}"
+    gaps:
+      - "v2.3.1 发布与 CPU 跃升的因果未取证（change 事件在案，本 SOP 未引用）"
+      - "内存/IO/网络域未纳入本次排查"

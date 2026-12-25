@@ -76,11 +76,23 @@ type plannerYAML struct {
 	FallbackRunbook string `yaml:"fallback_runbook"`
 }
 
+// 合法工具 token（case DSL 的一部分，与断言五种同级的锁死枚举）。
+// token → Reader 构造映射在 harness.BuildReaders（组合根），此处只锁 DSL 词表。
+// host/flamegraph 由 spec 2026-12-25 §6.1 扩展；缺省（未声明）= [telemetry]。
+func validToolToken(t string) bool {
+	switch t {
+	case "telemetry", "host", "flamegraph":
+		return true
+	}
+	return false
+}
+
 // caseYAML 用例 YAML 形态。
 type caseYAML struct {
 	Name      string         `yaml:"name"`
 	Synthetic bool           `yaml:"synthetic"`
 	Fixture   string         `yaml:"fixture"`
+	Tools     []string       `yaml:"tools"`
 	Planner   plannerYAML    `yaml:"planner"`
 	Budget    budgetYAML     `yaml:"budget"`
 	Assert    []assertionRaw `yaml:"assert"`
@@ -98,6 +110,7 @@ type expectYAML struct {
 type Case struct {
 	Name    string
 	Fixture string
+	Tools   []string // 工具 token 集（LoadCases 归一化：缺省 [telemetry]，校验合法+去重）
 	Planner plannerYAML
 	Budget  rca.Budget
 	Assert  []Assertion
@@ -179,6 +192,10 @@ func LoadCases(dir string) ([]Case, error) {
 		if cy.Planner.LLMStub != "" && cy.Planner.FallbackRunbook == "" {
 			return nil, fmt.Errorf("eval: 用例 %s llm_stub 缺 fallback_runbook（降级绿路径保证）", path)
 		}
+		tools, terr := normalizeTools(cy.Tools, path)
+		if terr != nil {
+			return nil, terr
+		}
 		asserts, expect, err := cy.normalize()
 		if err != nil {
 			return nil, err
@@ -189,6 +206,7 @@ func LoadCases(dir string) ([]Case, error) {
 		cases = append(cases, Case{
 			Name:    cy.Name,
 			Fixture: cy.Fixture,
+			Tools:   tools,
 			Planner: cy.Planner,
 			Budget:  cy.Budget.toBudget(),
 			Assert:  asserts,
@@ -199,4 +217,25 @@ func LoadCases(dir string) ([]Case, error) {
 		return nil, fmt.Errorf("eval: 目录 %s 无用例", dir)
 	}
 	return cases, nil
+}
+
+// normalizeTools 工具 token 集归一化：缺省 [telemetry]；未知 token fail-fast
+// （DSL 词表锁死）；去重保序（注册序 = 列表序，确定性）。
+func normalizeTools(tokens []string, path string) ([]string, error) {
+	if len(tokens) == 0 {
+		return []string{"telemetry"}, nil
+	}
+	seen := make(map[string]bool, len(tokens))
+	out := make([]string, 0, len(tokens))
+	for _, t := range tokens {
+		if !validToolToken(t) {
+			return nil, fmt.Errorf("eval: 用例 %s 未知工具 token %q（DSL 词表：telemetry|host|flamegraph）", path, t)
+		}
+		if seen[t] {
+			return nil, fmt.Errorf("eval: 用例 %s 工具 token 重复 %q", path, t)
+		}
+		seen[t] = true
+		out = append(out, t)
+	}
+	return out, nil
 }
