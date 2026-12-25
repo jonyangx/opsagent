@@ -8,6 +8,7 @@
 //
 // 资源上限（MaxRingBytes/MaxSampleHz/LoadTimeoutMS）是安全护栏：采样类工具
 // 必须在注册期声明上限，超限环境拒绝运行，不接受运行期无上限采样。
+
 package tool
 
 import (
@@ -15,8 +16,8 @@ import (
 	"regexp"
 )
 
-// 平台白名单：主机探针实际支持的平台。新增平台是显式扩枚举的评审项
-// （红线 #9：接口只在首个真实实现时扩），不预设。
+// PlatformLinux 主机探针当前唯一支持的平台（eBPF 语义绑 Linux）。
+// 新增平台是显式扩枚举的评审项（红线 #9：接口只在首个真实实现时扩），不预设。
 const PlatformLinux = "linux"
 
 // capability 白名单：Linux capabilities 中与只读观测相关的子集。

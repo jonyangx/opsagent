@@ -2,6 +2,7 @@
 
 // Linux 环境探测：uname / proc/self/status CapEff / BTF 存在性。
 // 纯 Go + stdlib，零 cgo（spec §5 硬要求：不破坏六平台交叉编译）。
+
 package ebpf
 
 import (

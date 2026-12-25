@@ -154,14 +154,14 @@ func TestDecodePprofErrors(t *testing.T) {
 }
 
 // replaceOnce 替换字节串首次出现（测试辅助）。
-func replaceOnce(b, old, new []byte) []byte {
+func replaceOnce(b, old, repl []byte) []byte {
 	idx := bytes.Index(b, old)
 	if idx < 0 {
 		return b
 	}
-	out := make([]byte, 0, len(b)-len(old)+len(new))
+	out := make([]byte, 0, len(b)-len(old)+len(repl))
 	out = append(out, b[:idx]...)
-	out = append(out, new...)
+	out = append(out, repl...)
 	return append(out, b[idx+len(old):]...)
 }
 

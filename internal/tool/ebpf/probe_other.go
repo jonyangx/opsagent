@@ -3,6 +3,7 @@
 // 非 Linux 编译位：环境探测显式失败（诚实失败，不装数据）。
 // 开发机（macOS）与 Windows 上 LinuxProbe.Check 必须显式报平台不支持；
 // 离线评测走 FixtureProbe（跨平台纯数据通道）。
+
 package ebpf
 
 import (

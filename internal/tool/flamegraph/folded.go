@@ -1,4 +1,5 @@
 // 折叠栈文本解析（Brendan Gregg folded stacks 格式）。
+
 package flamegraph
 
 import (

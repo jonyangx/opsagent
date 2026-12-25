@@ -8,6 +8,7 @@
 //
 // 诚实边界：截断/未知 wire type/越界下标一律显式报错；0 值样本滤除
 // （pprof 允许 0 值样本，聚合无信号）。字段覆盖面扩大是显式评审项。
+
 package flamegraph
 
 import (

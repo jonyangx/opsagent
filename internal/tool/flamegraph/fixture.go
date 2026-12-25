@@ -1,4 +1,5 @@
 // 火焰图工具的离线数据供给（fixture 探针）与工具自描述。
+
 package flamegraph
 
 import (

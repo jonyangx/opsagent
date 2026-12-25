@@ -1,5 +1,6 @@
 // 内核版本/capability/BTF 预检的纯逻辑（无 build tag，跨平台可测）。
 // 实际环境探测见 probe_linux.go（linux）与 probe_other.go（!linux）。
+
 package ebpf
 
 import (
@@ -102,11 +103,11 @@ func checkEnv(req tool.Requirements, env probeEnv) error {
 		return fmt.Errorf("ebpf: 无 BTF（/sys/kernel/btf/vfs 缺失），按 D23 显式拒绝，不做受限降级")
 	}
 	if req.MinKernel != "" {
-		min, err := parseKernel(req.MinKernel)
+		minVer, err := parseKernel(req.MinKernel)
 		if err != nil {
 			return err
 		}
-		if compareKernel(env.Kernel, min) < 0 {
+		if compareKernel(env.Kernel, minVer) < 0 {
 			return fmt.Errorf("ebpf: 内核 %v 低于基线 %s（诚实失败，不装数据）", env.Kernel, req.MinKernel)
 		}
 	}
