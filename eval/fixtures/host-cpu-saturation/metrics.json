@@ -1,0 +1,16 @@
+{
+  "metric": "ordersvc_cpu_percent",
+  "service": "ordersvc",
+  "unit": "percent",
+  "series": [
+    { "at": "2026-12-01T10:00:00Z", "value": 42 },
+    { "at": "2026-12-01T10:01:00Z", "value": 44 },
+    { "at": "2026-12-01T10:02:00Z", "value": 95 },
+    { "at": "2026-12-01T10:03:00Z", "value": 96 },
+    { "at": "2026-12-01T10:04:00Z", "value": 94 }
+  ],
+  "change_events": [
+    { "at": "2026-12-01T10:01:00Z", "kind": "deploy", "service": "ordersvc", "version": "v2.3.1", "by": "synthetic-deployer" },
+    { "at": "2026-12-01T10:05:00Z", "kind": "alert", "text": "ordersvc cpu high（合成告警）" }
+  ]
+}

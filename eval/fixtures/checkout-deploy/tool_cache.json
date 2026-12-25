@@ -4,6 +4,15 @@
     {
       "tool": "telemetry.query",
       "query": {
+        "kind": "change",
+        "target": "checkout",
+        "filter": null
+      },
+      "sha256": "54b29c31ea233dd07b84bec81a37269f64a89df1ea4bf4041192e867157ceea5"
+    },
+    {
+      "tool": "telemetry.query",
+      "query": {
         "kind": "metric",
         "target": "checkout_http_p99_ms",
         "filter": null
@@ -18,15 +27,6 @@
         "filter": {
           "service": "checkout"
         }
-      },
-      "sha256": "54b29c31ea233dd07b84bec81a37269f64a89df1ea4bf4041192e867157ceea5"
-    },
-    {
-      "tool": "telemetry.query",
-      "query": {
-        "kind": "change",
-        "target": "checkout",
-        "filter": null
       },
       "sha256": "54b29c31ea233dd07b84bec81a37269f64a89df1ea4bf4041192e867157ceea5"
     }

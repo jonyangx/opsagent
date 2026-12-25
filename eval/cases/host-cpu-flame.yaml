@@ -1,0 +1,18 @@
+# 正例：主机探针 + 火焰图证据链（全部合成数据；spec 2026-12-25 T0/T1 交付）
+# 工具链：telemetry 指标 → host.probe（eBPF fixture）→ flamegraph.analyze（聚合）
+# 随 runbooks/host-cpu-flame.yaml 成对交付（case-pair 门禁）。
+name: host-cpu-flame
+synthetic: true
+fixture: host-cpu-saturation
+tools: [telemetry, host, flamegraph]
+planner:
+  runbook: runbooks/host-cpu-flame.yaml
+budget:
+  max_steps: 8
+  max_tool_errors: 1
+assert:
+  - { diagnosis: {} }
+  - { evidence_resolves: {} }
+  - { cites_cause: { token: "json_encode" } }
+  - { max_steps: { at_most: 8 } }
+  - { trace_matches_golden: { golden: eval/fixtures/host-cpu-saturation/golden-trace.jsonl } }

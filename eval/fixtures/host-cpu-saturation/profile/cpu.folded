@@ -1,0 +1,5 @@
+root;handle_request;json_encode 620
+root;handle_request;db_query 180
+root;gc_pause 120
+root;handle_request;render 60
+root;other 20

@@ -1,0 +1,9 @@
+{
+  "domain": "io",
+  "probe": "ebpf-fixture",
+  "window": { "from": "2026-12-01T10:00:00Z", "to": "2026-12-01T10:10:00Z" },
+  "devices": [
+    { "dev": "nvme0n1", "util_percent": 34, "await_ms": 1.2, "read_iops": 820, "write_iops": 340 },
+    { "dev": "sda", "util_percent": 4, "await_ms": 0.8, "read_iops": 12, "write_iops": 30 }
+  ]
+}

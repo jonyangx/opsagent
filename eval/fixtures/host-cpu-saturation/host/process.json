@@ -1,0 +1,10 @@
+{
+  "domain": "process",
+  "probe": "ebpf-fixture",
+  "window": { "from": "2026-12-01T10:00:00Z", "to": "2026-12-01T10:10:00Z" },
+  "top_cpu": [
+    { "pid": 4242, "comm": "ordersvc", "cpu_percent": 96.2, "threads": 37, "state": "running" },
+    { "pid": 880, "comm": "envoy", "cpu_percent": 2.1, "threads": 12, "state": "running" },
+    { "pid": 1, "comm": "init", "cpu_percent": 0.1, "threads": 1, "state": "sleeping" }
+  ]
+}

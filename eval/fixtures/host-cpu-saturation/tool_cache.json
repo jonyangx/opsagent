@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "responses": [
+    {
+      "tool": "flamegraph.analyze",
+      "query": {
+        "kind": "profile",
+        "target": "cpu",
+        "filter": null
+      },
+      "sha256": "24ba1f480679e34cd53bba1ff92e4104d104adb97cee026c09564894ef7985ce"
+    },
+    {
+      "tool": "host.probe",
+      "query": {
+        "kind": "host",
+        "target": "cpu",
+        "filter": null
+      },
+      "sha256": "a68295685f56feaf45ed0b61baa59115040e83c0e1c4786c80cb51a363c4f75f"
+    },
+    {
+      "tool": "telemetry.query",
+      "query": {
+        "kind": "metric",
+        "target": "ordersvc_cpu_percent",
+        "filter": {
+          "service": "ordersvc"
+        }
+      },
+      "sha256": "1766dfe4475923c94939c861d1b42833537a3fcbe808b3faa2f7c5bc44132d7d"
+    }
+  ]
+}

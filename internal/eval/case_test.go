@@ -37,4 +37,40 @@ func TestLoadCases(t *testing.T) {
 	if err != nil || len(cases) != 2 || cases[0].Assert[0].Args["at_most"] != 2 || cases[0].Budget.MaxWall != 5*time.Millisecond || cases[1].Expect.ObsID != "obs_9999" {
 		t.Fatalf("%+v %v", cases, err)
 	}
+	// tools 缺省 = [telemetry]（DSL 归一化）
+	if len(cases[0].Tools) != 1 || cases[0].Tools[0] != "telemetry" {
+		t.Fatalf("缺省 tools 应为 [telemetry]，实得 %v", cases[0].Tools)
+	}
+}
+
+func TestLoadCasesTools(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const base = "synthetic: true\nname: c\nfixture: f\nplanner: {runbook: r}\nassert: [{diagnosis: {}}]\n"
+
+	// 未知 token fail-fast（DSL 词表锁死）
+	write("b.yaml", base+"tools: [telemetry, ghost]\n")
+	if _, err := LoadCases(dir); err == nil {
+		t.Fatal("未知工具 token 必须拒绝")
+	}
+	// 重复 token 拒绝（注册序 = 列表序，重复即漂移隐患）
+	write("b.yaml", base+"tools: [telemetry, telemetry]\n")
+	if _, err := LoadCases(dir); err == nil {
+		t.Fatal("重复工具 token 必须拒绝")
+	}
+	// 合法集：归一化保序
+	write("b.yaml", base+"tools: [host, telemetry, flamegraph]\n")
+	cases, err := LoadCases(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"host", "telemetry", "flamegraph"}
+	if len(cases[0].Tools) != 3 || cases[0].Tools[0] != want[0] || cases[0].Tools[2] != want[2] {
+		t.Fatalf("tools 保序不符: %v", cases[0].Tools)
+	}
 }

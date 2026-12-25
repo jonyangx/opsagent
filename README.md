@@ -25,6 +25,7 @@
 | 知识沉淀 | `knowledge.runbook` | 排障 SOP / 复盘 → 可执行 Runbook（必须伴随评测用例） |
 | 改进自迭代 | `iteration.autopr` | 真实反馈 → 案例回放 → 自动提改进 PR（评测门禁常开，触发器默认关） |
 | 团队协作 | `collab.im-ticket` | IM / 工单 / 值班流程集成 |
+| 主机观测 | `tools.host` | eBPF 主机探针（cpu/memory/io/process/thread）+ 火焰图分析，只读、离线经合成 fixtures；真实采集待 T2 受控验证（[spec](docs/specs/2026-12-25-tool-plugin-architecture.md)） |
 
 ## 设计原则
 

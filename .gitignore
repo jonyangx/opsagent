@@ -9,3 +9,7 @@ coverage.out
 .DS_Store
 .build/
 /dist/
+
+# 编译产物
+/opsagent
+opsagent.exe

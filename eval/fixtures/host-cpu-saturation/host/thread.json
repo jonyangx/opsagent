@@ -1,0 +1,12 @@
+{
+  "domain": "thread",
+  "probe": "ebpf-fixture",
+  "window": { "from": "2026-12-01T10:00:00Z", "to": "2026-12-01T10:10:00Z" },
+  "pid": 4242,
+  "comm": "ordersvc",
+  "top_cpu": [
+    { "tid": 4310, "name": "ordersvc-w2", "cpu_percent": 61.4, "voluntary_switches": 1204, "nonvoluntary_switches": 8821 },
+    { "tid": 4311, "name": "ordersvc-w3", "cpu_percent": 24.8, "voluntary_switches": 981, "nonvoluntary_switches": 4102 },
+    { "tid": 4290, "name": "ordersvc-gc", "cpu_percent": 8.9, "voluntary_switches": 302, "nonvoluntary_switches": 154 }
+  ]
+}

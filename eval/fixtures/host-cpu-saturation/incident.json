@@ -1,0 +1,8 @@
+{
+  "id": "INC-2001",
+  "title": "ordersvc CPU 饱和（合成演练）",
+  "severity": "high",
+  "service": "ordersvc",
+  "window": { "from": "2026-12-01T10:00:00Z", "to": "2026-12-01T10:10:00Z" },
+  "signals": ["ordersvc cpu > 90% 持续 3 分钟（合成告警）"]
+}

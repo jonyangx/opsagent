@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/wbkunlun/opsagent/internal/eval"
@@ -25,7 +26,6 @@ import (
 	"github.com/wbkunlun/opsagent/internal/runbook"
 	"github.com/wbkunlun/opsagent/internal/store"
 	"github.com/wbkunlun/opsagent/internal/tool"
-	"github.com/wbkunlun/opsagent/internal/tool/telemetry"
 )
 
 var version = "dev"
@@ -61,9 +61,15 @@ func usage() {
 	fmt.Fprint(os.Stderr, `usage:
   opsagent version
   opsagent diagnose <fixtureDir> --runbook <yaml> [--runs runs]
+      [--tools telemetry,host,flamegraph] [--host-probes cpu,memory,io,process,thread]
   opsagent replay [-update] [--root <repoRoot>] <casesDir...>
   opsagent runbook-validate --runbook <yaml> [--fixtures <dir>]
+      [--tools telemetry,host,flamegraph]
   opsagent audit verify <events.jsonl>
+
+tools 开关（spec 2026-12-25 §7，最小化默认全关）：缺省 telemetry；
+host/flamegraph 显式开启。host 只装首批探针域（cpu/memory/io/process/thread），
+--host-probes 可收窄。
 `)
 }
 
@@ -72,7 +78,7 @@ func realClock() time.Time { return time.Now() }
 
 func cmdDiagnose(args []string) error {
 	var positional []string
-	var runbookPath, runsDir string
+	var runbookPath, runsDir, toolsList, hostProbes string
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--runbook":
@@ -81,6 +87,12 @@ func cmdDiagnose(args []string) error {
 		case "--runs":
 			i++
 			runsDir = args[i]
+		case "--tools":
+			i++
+			toolsList = args[i]
+		case "--host-probes":
+			i++
+			hostProbes = args[i]
 		default:
 			positional = append(positional, args[i])
 		}
@@ -104,7 +116,11 @@ func cmdDiagnose(args []string) error {
 	if err := json.Unmarshal(incData, &inc); err != nil {
 		return err
 	}
-	reg, err := tool.NewRegistry(telemetry.NewReader(&telemetry.FileSource{Root: fixtureDir}))
+	readers, err := buildReadersFromFlags(fixtureDir, toolsList, hostProbes)
+	if err != nil {
+		return err
+	}
+	reg, err := tool.NewRegistry(readers...)
 	if err != nil {
 		return err
 	}
@@ -211,7 +227,7 @@ func passWord(ok bool) string {
 }
 
 func cmdRunbookValidate(args []string) error {
-	var runbookPath, fixtureDir string
+	var runbookPath, fixtureDir, toolsList string
 	for i := 0; i < len(args); i++ {
 		switch args[i] {
 		case "--runbook":
@@ -220,6 +236,9 @@ func cmdRunbookValidate(args []string) error {
 		case "--fixtures":
 			i++
 			fixtureDir = args[i]
+		case "--tools":
+			i++
+			toolsList = args[i]
 		}
 	}
 	if runbookPath == "" {
@@ -228,7 +247,11 @@ func cmdRunbookValidate(args []string) error {
 	if fixtureDir == "" {
 		fixtureDir = filepath.Join("eval", "fixtures", "checkout-deploy")
 	}
-	reg, err := tool.NewRegistry(telemetry.NewReader(&telemetry.FileSource{Root: fixtureDir}))
+	readers, err := buildReadersFromFlags(fixtureDir, toolsList, "")
+	if err != nil {
+		return err
+	}
+	reg, err := tool.NewRegistry(readers...)
 	if err != nil {
 		return err
 	}
@@ -241,6 +264,20 @@ func cmdRunbookValidate(args []string) error {
 	}
 	fmt.Printf("runbook %s 校验通过（%d 步，工具均已注册）\n", runbookPath, len(rb.Steps))
 	return nil
+}
+
+// buildReadersFromFlags 解析 --tools/--host-probes 旗标（最小化默认全关：
+// 缺省 telemetry；host/flamegraph 显式开启；--host-probes 收窄探针域）。
+func buildReadersFromFlags(fixtureDir, toolsList, hostProbes string) ([]tool.Reader, error) {
+	tokens := []string{"telemetry"}
+	if toolsList != "" {
+		tokens = strings.Split(toolsList, ",")
+	}
+	var domains []string
+	if hostProbes != "" {
+		domains = strings.Split(hostProbes, ",")
+	}
+	return harness.BuildReaders(fixtureDir, tokens, domains)
 }
 
 func cmdAudit(args []string) error {
